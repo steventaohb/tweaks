@@ -264,7 +264,7 @@ jobs:
                           assert 'rocketbootstrap' in deps,rel
                           assert 'libroothide' not in deps and 'libroot.dylib' not in deps,rel
                           if rel.endswith('.dylib'): assert 'substrate' in deps.lower(),rel
-                          ent=plistlib.loads(subprocess.check_output(['ldid','-e',str(binary)])) if not rel.endswith('.dylib') else {}
+                          ent=integrity['slices'][0]['entitlements'] if not rel.endswith('.dylib') else {}
                           proof['binaries'].append({'path':rel,'archs':sorted(archs),'signature_integrity':integrity,'macos_codesign':codesign_diagnostic,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'entitlements':ent,'dependencies':deps})
                       app=root/'var/jb/Applications/RascalUIHarvester.app'
                       info=plistlib.loads((app/'Info.plist').read_bytes())
