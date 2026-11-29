@@ -260,6 +260,9 @@ jobs:
                           integrity=verify_file(binary,external,expected_entitlements)
                           check=subprocess.run(['codesign','--verify','--strict',str(binary)],capture_output=True,text=True)
                           codesign_diagnostic={'returncode':check.returncode,'stdout':check.stdout,'stderr':check.stderr}
+                          assert check.returncode==0,(rel,codesign_diagnostic)
+                          if binary.parent.suffix=='.app':
+                              subprocess.run(['codesign','--verify','--strict',str(binary.parent)],check=True)
                           deps=subprocess.check_output(['otool','-L',str(binary)],text=True)
                           assert 'rocketbootstrap' in deps,rel
                           assert 'libroothide' not in deps and 'libroot.dylib' not in deps,rel
