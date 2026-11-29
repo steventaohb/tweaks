@@ -5,7 +5,7 @@ on:
       project:
         description: Private source project folder
         type: choice
-        options: [ccvideobg, islandartmask, dynamicisland, rascalgroupactive, wechatpresence, ccfusion, keyboardtune, wechatuigrabber, cryptosuite, supermodule, alltags, douyinsharingan]
+        options: [ccvideobg, islandartmask, dynamicisland, rascalgroupactive, wechatpresence, ccfusion, keyboardtune, wechatuigrabber, cryptosuite, supermodule, alltags, douyinsharingan, uiharvester]
         default: ccvideobg
       scheme:
         description: Package scheme
@@ -29,7 +29,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: private-tweak-build
+  group: uiharvester-preview-build
   cancel-in-progress: false
 jobs:
   build-and-publish:
@@ -53,7 +53,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,re
-          assert os.environ['PROJECT'] in {'ccvideobg', 'islandartmask', 'dynamicisland', 'rascalgroupactive', 'wechatpresence', 'ccfusion', 'keyboardtune', 'wechatuigrabber', 'cryptosuite', 'supermodule', 'alltags', 'douyinsharingan'}, 'Unsupported project'
+          assert os.environ['PROJECT'] in {'ccvideobg', 'islandartmask', 'dynamicisland', 'rascalgroupactive', 'wechatpresence', 'ccfusion', 'keyboardtune', 'wechatuigrabber', 'cryptosuite', 'supermodule', 'alltags', 'douyinsharingan', 'uiharvester'}, 'Unsupported project'
           assert os.environ['SCHEME'] in {'rootless', 'roothide', 'both'}, 'Unsupported scheme'
           assert not os.environ['RELEASE_SUFFIX'] or re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}',os.environ['RELEASE_SUFFIX']), 'Invalid candidate suffix'
           assert os.environ['OUTPUT'] in {'deb','dylib'}
@@ -61,6 +61,7 @@ jobs:
           assert os.environ['PROJECT']!='wechatuigrabber' or (os.environ['SCHEME'] in {'rootless','roothide'} and (os.environ['OUTPUT']=='dylib' or (os.environ['OUTPUT']=='deb' and os.environ['SCHEME']=='rootless'))), 'WeChatUIGrabber deb output is rootless only'
           assert os.environ['PROJECT']!='cryptosuite' or (os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'), 'CryptoSuite Rootless deb only'
           assert os.environ['PROJECT']!='wechatpresence' or os.environ['OUTPUT']=='dylib', 'WeChatPresence is standalone dylib only'
+          assert os.environ['PROJECT']!='uiharvester' or (os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'), 'UIHarvester preview supports rootless deb only'
           assert os.environ['PROJECT']!='ccfusion' or (os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'), 'CCFusion diagnostic build is rootless deb only'
           assert re.fullmatch(r'[0-9a-fA-F]{40}', os.environ['SOURCE_SHA']), 'Use an exact private commit SHA'
           assert os.environ['READ_TOKEN'] and os.environ['WRITE_TOKEN'], 'Configure restricted Actions Secrets first'
@@ -227,6 +228,47 @@ jobs:
           assert archs==expected, 'Unexpected deb architectures for selected scheme'
           for p in packages:
               assert subprocess.check_output(['dpkg-deb','-f',str(p),'Version'],text=True).strip()==version
+              # This code is embedded in the isolated workflow; it contains no project source.
+              if os.environ['PROJECT']=='uiharvester':
+                  import tempfile,plistlib,hashlib,json
+                  assert fields['Package'].strip()=='com.rascal.uiharvester'
+                  assert os.environ['SCHEME']=='rootless'
+                  buildlog=Path(os.environ['RUNNER_TEMP'])/'private-build.log'
+                  assert 'PASS: RascalUIHarvester native store tests' in buildlog.read_text(errors='replace'), 'Native store tests did not pass'
+                  proof={'native_store_tests':'passed','package_sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'package_bytes':p.stat().st_size,'package_name':p.name,'source_sha':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'workflow_sha':os.environ['GITHUB_SHA'],'run_id':os.environ['GITHUB_RUN_ID'],'toolchain_sha':'3ac89c984ec652fd16bcd91b33ae16de45ce76fa','sdk_sha':'0222fd5413cf4b9af096f37b4621afa2688572f7','binaries':[]}
+                  with tempfile.TemporaryDirectory(prefix='uiharvester-check-') as extracted:
+                      subprocess.run(['dpkg-deb','-x',str(p),extracted],check=True)
+                      subprocess.run(['dpkg-deb','-e',str(p),extracted+'/DEBIAN'],check=True)
+                      root=Path(extracted)
+                      for rel in ['var/jb/Applications/RascalUIHarvester.app/RascalUIHarvester','var/jb/Library/MobileSubstrate/DynamicLibraries/RascalUIHarvesterCapture.dylib','var/jb/usr/libexec/RascalUIHarvesterBroker']:
+                          binary=root/rel
+                          assert binary.is_file(),rel
+                          archs=set(subprocess.check_output(['lipo','-archs',str(binary)],text=True).split())
+                          assert archs=={'arm64','arm64e'}, (rel,archs)
+                          loads=subprocess.check_output(['otool','-l',str(binary)],text=True)
+                          assert 'LC_CODE_SIGNATURE' in loads,rel
+                          subprocess.run(['codesign','--verify','--strict',str(binary)],check=True)
+                          deps=subprocess.check_output(['otool','-L',str(binary)],text=True)
+                          assert 'rocketbootstrap' in deps,rel
+                          assert 'libroothide' not in deps and 'libroot.dylib' not in deps,rel
+                          if rel.endswith('.dylib'): assert 'substrate' in deps.lower(),rel
+                          ent=plistlib.loads(subprocess.check_output(['ldid','-e',str(binary)])) if not rel.endswith('.dylib') else {}
+                          proof['binaries'].append({'path':rel,'archs':sorted(archs),'signature_verified':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),'entitlements':ent,'dependencies':deps})
+                      app=root/'var/jb/Applications/RascalUIHarvester.app'
+                      info=plistlib.loads((app/'Info.plist').read_bytes())
+                      assert info['CFBundleIdentifier']=='com.rascal.uiharvester'
+                      assert info['CFBundleExecutable']=='RascalUIHarvester'
+                      assert info['CFBundleShortVersionString']==version
+                      assert list(app.glob('*.png')), 'No application icons'
+                      injection=plistlib.loads((root/'var/jb/Library/MobileSubstrate/DynamicLibraries/RascalUIHarvesterCapture.plist').read_bytes())
+                      assert injection['Filter']=={'Bundles':['com.apple.UIKit']}
+                      daemon=plistlib.loads((root/'var/jb/Library/LaunchDaemons/com.rascal.uiharvester.broker.plist').read_bytes())
+                      assert daemon['UserName']=='mobile'
+                      assert daemon['ProgramArguments']==['/var/jb/usr/libexec/RascalUIHarvesterBroker']
+                      for name in ['postinst','prerm']:
+                          assert (root/'DEBIAN'/name).stat().st_mode & 0o111
+                      assert not (root/'var/jb/var/jb').exists()
+                  (Path(os.environ['RUNNER_TEMP'])/'uiharvester-package-proof.json').write_text(json.dumps(proof,indent=2)+'\n')
               if os.environ['PROJECT']=='cryptosuite':
                   import tempfile,plistlib
                   control=subprocess.check_output(['dpkg-deb','-f',str(p)],text=True)
@@ -325,6 +367,10 @@ jobs:
           # Do not overwrite existing releases silently; bump the source version.
           assert not release['assets'], 'Release already contains assets; bump version or inspect private Release'
           assert release.get('body')==release_body, 'Release description differs; bump version or inspect private Release'
+          if project=='uiharvester':
+              proof=pathlib.Path(os.environ['RUNNER_TEMP'])/'uiharvester-package-proof.json'
+              assert proof.is_file()
+              packages += [proof, pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log']
           for p in packages:
               url=release['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(p.name)
               uploaded=request(url,p.read_bytes(),'application/octet-stream')
@@ -341,14 +387,15 @@ jobs:
           log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
           if not log.exists(): raise SystemExit(0)
           text='\n'.join(log.read_text(errors='replace').splitlines()[-160:])
-          base='https://api.github.com/repos/steventaohb/deb/contents/build-logs/last-failure.log'
+          base='https://api.github.com/repos/steventaohb/deb/contents/build-logs/uiharvester-preview-failure.log'
+          log_branch='uiharvester-build-logs'
           h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'User-Agent':'rascal-private-build','Accept':'application/vnd.github+json','Content-Type':'application/json'}
           sha=None
           try:
-              with urllib.request.urlopen(urllib.request.Request(base,headers=h),timeout=60) as r: sha=json.load(r)['sha']
+              with urllib.request.urlopen(urllib.request.Request(base+'?ref='+log_branch,headers=h),timeout=60) as r: sha=json.load(r)['sha']
           except urllib.error.HTTPError as e:
               if e.code!=404: raise
-          body={'message':'ci: temporary failure log','content':base64.b64encode(text.encode()).decode(),'branch':'main'}
+          body={'message':'ci: temporary failure log','content':base64.b64encode(text.encode()).decode(),'branch':log_branch}
           if sha: body['sha']=sha
           req=urllib.request.Request(base,data=json.dumps(body).encode(),method='PUT',headers=h)
           urllib.request.urlopen(req,timeout=60).read()
