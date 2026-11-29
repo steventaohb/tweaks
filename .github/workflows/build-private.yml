@@ -235,7 +235,8 @@ jobs:
                   assert os.environ['SCHEME']=='rootless'
                   buildlog=Path(os.environ['RUNNER_TEMP'])/'private-build.log'
                   assert 'PASS: RascalUIHarvester native store tests' in buildlog.read_text(errors='replace'), 'Native store tests did not pass'
-                  proof={'native_store_tests':'passed','package_sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'package_bytes':p.stat().st_size,'package_name':p.name,'source_sha':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'workflow_sha':os.environ['GITHUB_SHA'],'run_id':os.environ['GITHUB_RUN_ID'],'toolchain_sha':'3ac89c984ec652fd16bcd91b33ae16de45ce76fa','sdk_sha':'0222fd5413cf4b9af096f37b4621afa2688572f7','binaries':[]}
+                  assert 'PASS: iOS 16.5 SDK production source syntax compilation (arm64 and arm64e)' in buildlog.read_text(errors='replace'), 'iOS syntax compilation did not pass'
+                  proof={'native_store_tests':'passed','ios_source_syntax_compile':'arm64 arm64e passed','uikit_runtime_tests':'not executed','package_sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'package_bytes':p.stat().st_size,'package_name':p.name,'source_sha':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'workflow_sha':os.environ['GITHUB_SHA'],'run_id':os.environ['GITHUB_RUN_ID'],'toolchain_sha':'3ac89c984ec652fd16bcd91b33ae16de45ce76fa','sdk_sha':'0222fd5413cf4b9af096f37b4621afa2688572f7','binaries':[]}
                   with tempfile.TemporaryDirectory(prefix='uiharvester-check-') as extracted:
                       subprocess.run(['dpkg-deb','-x',str(p),extracted],check=True)
                       subprocess.run(['dpkg-deb','-e',str(p),extracted+'/DEBIAN'],check=True)
