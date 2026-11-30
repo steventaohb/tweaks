@@ -105,9 +105,31 @@ jobs:
             echo 'Private publication failed; inspect private tag/draft before any retry.'
             exit 1
           fi
+      - name: Save failure log privately
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          {
+            repo=steventaohb/deb
+            test "$(gh api "repos/$repo" --jq '.private')" = true
+            report="$RUNNER_TEMP/panel-failure-report.log"
+            printf 'run=%s source=%s workflow=%s\n' "$GITHUB_RUN_ID" "$SOURCE_SHA" "$GITHUB_SHA" > "$report"
+            for log in "$RUNNER_TEMP/panel-build.log" "$RUNNER_TEMP/panel-publish.log"; do
+              if [ -f "$log" ]; then
+                tail -n 100 "$log" >> "$report"
+              fi
+            done
+            gh api --method PUT "repos/$repo/contents/build-logs/uiharvester/0.4-panel-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log" \
+              -f branch=uiharvester-build-logs -f message='CI: record private panel candidate diagnostics' \
+              -f content="$(base64 < "$report" | tr -d '\n')"
+          } > "$RUNNER_TEMP/panel-diagnostic-output.log" 2>&1
       - name: Delete temporary private inputs and outputs
         if: always()
         shell: bash
         run: |
           rm -rf "$GITHUB_WORKSPACE/private-source" "$RUNNER_TEMP/uiharvester-build"
-          rm -f "$RUNNER_TEMP/panel-build.log" "$RUNNER_TEMP/panel-proof.json" "$RUNNER_TEMP/panel-publish.log"
+          rm -f "$RUNNER_TEMP/panel-build.log" "$RUNNER_TEMP/panel-proof.json" "$RUNNER_TEMP/panel-publish.log" "$RUNNER_TEMP/panel-failure-report.log" "$RUNNER_TEMP/panel-diagnostic-output.log"
