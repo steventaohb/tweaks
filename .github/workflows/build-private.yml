@@ -67,10 +67,16 @@ jobs:
           if ! bash -euo pipefail > "$RUNNER_TEMP/panel-build.log" 2>&1 <<'BUILD'
           test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
           test "$(git -C private-source rev-parse 'HEAD:ui 采集')" = "$SOURCE_TREE"
-          mkdir "$RUNNER_TEMP/uiharvester-build"
-          git -C private-source archive "$SOURCE_TREE" | tar -xf - -C "$RUNNER_TEMP/uiharvester-build"
+          mkdir -m 700 "$RUNNER_TEMP/uiharvester-build"
+          (
+            umask 022
+            git -C private-source archive "$SOURCE_TREE" | tar -xf - -C "$RUNNER_TEMP/uiharvester-build"
+            cd "$RUNNER_TEMP/uiharvester-build"
+            chmod 755 layout layout/DEBIAN
+            test "$(stat -f '%Lp' layout/DEBIAN)" = 755
+            make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          )
           cd "$RUNNER_TEMP/uiharvester-build"
-          (umask 022; make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless)
           shopt -s nullglob
           packages=(packages/*.deb)
           test "${#packages[@]}" = 1
