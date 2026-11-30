@@ -70,7 +70,7 @@ jobs:
           mkdir "$RUNNER_TEMP/uiharvester-build"
           git -C private-source archive "$SOURCE_TREE" | tar -xf - -C "$RUNNER_TEMP/uiharvester-build"
           cd "$RUNNER_TEMP/uiharvester-build"
-          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          (umask 022; make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless)
           shopt -s nullglob
           packages=(packages/*.deb)
           test "${#packages[@]}" = 1
