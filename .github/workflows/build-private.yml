@@ -5,7 +5,7 @@ on:
       project:
         description: Private source project folder
         type: choice
-        options: [ccvideobg, islandartmask, dynamicisland, rascalgroupactive, ccfusion, wechatuigrabber, cryptosuite, alltags, douyinsharingan]
+        options: [ccvideobg, islandartmask, dynamicisland, rascalgroupactive, ccfusion, SuperModule, wechatuigrabber, cryptosuite, alltags, douyinsharingan]
         default: ccvideobg
       scheme:
         description: Package scheme
@@ -53,14 +53,14 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,re
-          assert os.environ['PROJECT'] in {'ccvideobg', 'islandartmask', 'dynamicisland', 'rascalgroupactive', 'ccfusion', 'wechatuigrabber', 'cryptosuite', 'alltags', 'douyinsharingan'}, 'Unsupported project'
+          assert os.environ['PROJECT'] in {'ccvideobg', 'islandartmask', 'dynamicisland', 'rascalgroupactive', 'ccfusion', 'SuperModule', 'wechatuigrabber', 'cryptosuite', 'alltags', 'douyinsharingan'}, 'Unsupported project'
           assert os.environ['SCHEME'] in {'rootless', 'roothide', 'both'}, 'Unsupported scheme'
           assert not os.environ['RELEASE_SUFFIX'] or re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}',os.environ['RELEASE_SUFFIX']), 'Invalid candidate suffix'
           assert os.environ['OUTPUT'] in {'deb','dylib'}
           assert os.environ['OUTPUT']!='dylib' or (os.environ['PROJECT'] in {'rascalgroupactive','wechatuigrabber','cryptosuite','alltags','douyinsharingan'} and (os.environ['SCHEME']=='rootless' or (os.environ['PROJECT']=='wechatuigrabber' and os.environ['SCHEME']=='roothide')))
           assert os.environ['PROJECT']!='wechatuigrabber' or (os.environ['SCHEME'] in {'rootless','roothide'} and (os.environ['OUTPUT']=='dylib' or (os.environ['OUTPUT']=='deb' and os.environ['SCHEME']=='rootless'))), 'WeChatUIGrabber deb output is rootless only'
           assert os.environ['PROJECT']!='cryptosuite' or (os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'), 'CryptoSuite Rootless deb only'
-          assert os.environ['PROJECT']!='ccfusion' or (os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'), 'CCFusion diagnostic build is rootless deb only'
+          assert os.environ['PROJECT'] not in {'ccfusion','SuperModule'} or (os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'), 'CCFusion diagnostic build is rootless deb only'
           assert re.fullmatch(r'[0-9a-fA-F]{40}', os.environ['SOURCE_SHA']), 'Use an exact private commit SHA'
           assert os.environ['READ_TOKEN'] and os.environ['WRITE_TOKEN'], 'Configure restricted Actions Secrets first'
           PY
