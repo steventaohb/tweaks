@@ -12,7 +12,7 @@ on:
         required: true
         type: choice
         options: [rootless, roothide, both]
-        default: rootless
+        default: both
       output:
         description: Private release output format
         type: choice
