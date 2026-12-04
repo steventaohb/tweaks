@@ -5,7 +5,7 @@ on:
       project:
         description: Private source project folder
         type: choice
-        options: [ccvideobg, islandartmask, dynamicisland, rascalgroupactive, SuperModule, wechatuigrabber, cryptosuite, alltags, douyinsharingan]
+        options: [ccvideobg, islandartmask, dynamicisland, rascalgroupactive, SuperModule, wechatuigrabber, alltags, douyinsharingan]
         default: ccvideobg
       scheme:
         description: Package scheme
@@ -34,7 +34,7 @@ concurrency:
 jobs:
   build-and-publish:
     if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true'
-    runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'cryptosuite' || inputs.project == 'alltags') && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'alltags') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     env:
       THEOS: ${{ github.workspace }}/theos-roothide
@@ -53,13 +53,12 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,re
-          assert os.environ['PROJECT'] in {'ccvideobg', 'islandartmask', 'dynamicisland', 'rascalgroupactive', 'SuperModule', 'wechatuigrabber', 'cryptosuite', 'alltags', 'douyinsharingan'}, 'Unsupported project'
+          assert os.environ['PROJECT'] in {'ccvideobg', 'islandartmask', 'dynamicisland', 'rascalgroupactive', 'SuperModule', 'wechatuigrabber', 'alltags', 'douyinsharingan'}, 'Unsupported project'
           assert os.environ['SCHEME'] in {'rootless', 'roothide', 'both'}, 'Unsupported scheme'
           assert not os.environ['RELEASE_SUFFIX'] or re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}',os.environ['RELEASE_SUFFIX']), 'Invalid candidate suffix'
           assert os.environ['OUTPUT'] in {'deb','dylib'}
-          assert os.environ['OUTPUT']!='dylib' or (os.environ['PROJECT'] in {'rascalgroupactive','wechatuigrabber','cryptosuite','alltags','douyinsharingan'} and (os.environ['SCHEME']=='rootless' or (os.environ['PROJECT']=='wechatuigrabber' and os.environ['SCHEME']=='roothide')))
+          assert os.environ['OUTPUT']!='dylib' or (os.environ['PROJECT'] in {'rascalgroupactive','wechatuigrabber','alltags','douyinsharingan'} and (os.environ['SCHEME']=='rootless' or (os.environ['PROJECT']=='wechatuigrabber' and os.environ['SCHEME']=='roothide')))
           assert os.environ['PROJECT']!='wechatuigrabber' or (os.environ['SCHEME'] in {'rootless','roothide'} and (os.environ['OUTPUT']=='dylib' or (os.environ['OUTPUT']=='deb' and os.environ['SCHEME']=='rootless'))), 'WeChatUIGrabber deb output is rootless only'
-          assert os.environ['PROJECT']!='cryptosuite' or (os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'), 'CryptoSuite Rootless deb only'
           assert os.environ['PROJECT'] !='SuperModule' or os.environ['OUTPUT']=='deb', 'SuperModule supports deb output only'
           assert re.fullmatch(r'[0-9a-fA-F]{40}', os.environ['SOURCE_SHA']), 'Use an exact private commit SHA'
           assert os.environ['READ_TOKEN'] and os.environ['WRITE_TOKEN'], 'Configure restricted Actions Secrets first'
@@ -125,16 +124,13 @@ jobs:
               { [ ! -f scripts/embed_resources.py ] || python3 scripts/embed_resources.py --check; } && \
               { if [ "$OUTPUT" = dylib ]; then
                   case "$PROJECT" in
-                    cryptosuite) TWEAK_BINARY=RascalCryptoSuite; OUTPUT_BINARY="CryptoSuite_$(python3 -c 'from pathlib import Path; print(dict(line.split(":",1) for line in Path("control").read_text().splitlines() if ":" in line)["Version"].strip())')" ;;
                     alltags) TWEAK_BINARY=RascalAllTags; OUTPUT_BINARY="AllTags_$(python3 -c 'from pathlib import Path; print(dict(line.split(":",1) for line in Path("control").read_text().splitlines() if ":" in line)["Version"].strip())')" ;;
                     rascalgroupactive) TWEAK_BINARY=RascalRascalGroupActive; OUTPUT_BINARY=RascalGroupActive ;;
                     wechatuigrabber) TWEAK_BINARY=WeChatUIGrabber; OUTPUT_BINARY="WeChatUIGrabber_$(python3 -c 'from pathlib import Path; print(dict(line.split(":",1) for line in Path("control").read_text().splitlines() if ":" in line)["Version"].strip())')" ;;
                     douyinsharingan) TWEAK_BINARY=RascalDouyinSharingan; OUTPUT_BINARY="RascalDouyinSharingan_$(python3 -c 'from pathlib import Path; print(dict(line.split(":",1) for line in Path("control").read_text().splitlines() if ":" in line)["Version"].strip())')" ;;
                     *) exit 1 ;;
                   esac &&
-                  { if [ "$PROJECT" = cryptosuite ]; then
-                      sh tests/run_native.sh && make clean all THEOS_PACKAGE_SCHEME=rootless FINALPACKAGE=1;
-                    elif [ "$PROJECT" = wechatuigrabber ]; then
+                  { if [ "$PROJECT" = wechatuigrabber ]; then
                       make clean all THEOS_PACKAGE_SCHEME="$SCHEME" FINALPACKAGE=1;
                     else make clean all THEOS_PACKAGE_SCHEME=rootless; fi; } &&
                   mkdir -p standalone &&
@@ -154,10 +150,8 @@ jobs:
               'roothide': {'iphoneos-arm64e'},
               'both': {'iphoneos-arm64','iphoneos-arm64e'},
           }[os.environ['SCHEME']]
-          if os.environ['PROJECT']=='cryptosuite' and os.environ['OUTPUT']=='deb':
-              expected={'iphoneos-arm64'}
           if os.environ['OUTPUT']=='dylib':
-              filename={'cryptosuite':f'CryptoSuite_{version}.dylib','alltags':f'AllTags_{version}.dylib','rascalgroupactive':'RascalGroupActive.dylib','wechatuigrabber':f'WeChatUIGrabber_{version}.dylib','douyinsharingan':f'RascalDouyinSharingan_{version}.dylib'}[os.environ['PROJECT']]
+              filename={'alltags':f'AllTags_{version}.dylib','rascalgroupactive':'RascalGroupActive.dylib','wechatuigrabber':f'WeChatUIGrabber_{version}.dylib','douyinsharingan':f'RascalDouyinSharingan_{version}.dylib'}[os.environ['PROJECT']]
               binary=Path('standalone')/filename
               assert binary.is_file() and binary.stat().st_size>0
               if os.environ['PROJECT']=='douyinsharingan':
@@ -192,13 +186,6 @@ jobs:
                   icon=Path('layout/Library/MobileSubstrate/DynamicLibraries/RascalAllTagsResources.bundle/project-icon.png').read_bytes()
                   assert icon in binary.read_bytes()
                   assert 'RascalAllTagsHomeController' in subprocess.check_output(['strings',str(binary)],text=True)
-              if os.environ['PROJECT']=='cryptosuite':
-                  assert set(subprocess.check_output(['lipo','-archs',str(binary)],text=True).split())=={'arm64','arm64e'}
-                  deps=subprocess.check_output(['otool','-L',str(binary)],text=True)
-                  assert not any(v in deps.lower() for v in ['substrate','preferences.framework','libroot','libroothide'])
-                  strings=subprocess.check_output(['strings',str(binary)],text=True)
-                  assert 'RascalCryptoSuiteSettings' in strings and 'RascalCryptoSuiteWorkbench' in strings
-                  assert not list(Path('.theos/obj').glob('*.bundle'))
               with open(os.environ['GITHUB_OUTPUT'],'a') as f: f.write('version='+version+'\n')
               raise SystemExit(0)
           packages=list(Path('packages').glob('*.deb'))
@@ -220,23 +207,6 @@ jobs:
                       prefs=list(root.rglob('RascalCCFusionPrefs.bundle/Info.plist'))
                       entries=list(root.rglob('RascalCCFusionPrefs.plist'))
                       assert len(prefs)==1 and len(entries)==1, 'Roothide PreferenceBundle/Loader entry missing'
-              if os.environ['PROJECT']=='cryptosuite':
-                  import tempfile,plistlib
-                  control=subprocess.check_output(['dpkg-deb','-f',str(p)],text=True)
-                  assert 'mobilesubstrate' not in control.lower() and 'preferenceloader' not in control.lower()
-                  assert 'com.25mao.wcplugins.rootless' in control
-                  with tempfile.TemporaryDirectory(prefix='cryptosuite-package-check-') as extracted:
-                      subprocess.run(['dpkg-deb','-x',str(p),extracted],check=True)
-                      package=Path(extracted)/'var/jb/Library/MobileSubstrate/DynamicLibraries/RascalCryptoSuite.dylib'
-                      injection=plistlib.loads(package.with_suffix('.plist').read_bytes())
-                      assert injection['Filter']=={'Bundles':['com.tencent.xin']}
-                      assert set(subprocess.check_output(['lipo','-archs',str(package)],text=True).split())=={'arm64','arm64e'}
-                      dependencies=subprocess.check_output(['otool','-L',str(package)],text=True).lower()
-                      assert not any(x in dependencies for x in ['preferences.framework','libroot','libroothide'])
-                      assert not list(Path(extracted).rglob('*.bundle'))
-                      strings=subprocess.check_output(['strings',str(package)],text=True)
-                      assert 'registerControllerWithTitle:version:controller:' in strings
-                      assert 'RascalCryptoSuiteSettings' in strings
               if os.environ['PROJECT']=='alltags':
                   import tempfile,plistlib
                   assert fields['Package'].strip()=='com.rascal.alltags'
