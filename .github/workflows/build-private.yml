@@ -5,7 +5,7 @@ on:
       project:
         description: Private source project folder
         type: choice
-        options: [ccvideobg, dynamicisland, rascalgroupactive, SuperModule, wechatuigrabber, alltags, douyinsharingan]
+        options: [ccvideobg, dynamicisland, rascalgroupactive, SuperModule, wechatuigrabber, alltags, douyinsharingan, wechatmessagegradient]
         default: ccvideobg
       scheme:
         description: Package scheme
@@ -29,11 +29,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: private-tweak-build
+  group: private-tweak-build-wmg
   cancel-in-progress: false
 jobs:
   build-and-publish:
-    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true'
+    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && inputs.project == 'wechatmessagegradient' && inputs.scheme == 'rootless' && inputs.output == 'deb' && inputs.release_suffix != ''
     runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'alltags') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     env:
@@ -53,7 +53,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,re
-          assert os.environ['PROJECT'] in {'ccvideobg', 'dynamicisland', 'rascalgroupactive', 'SuperModule', 'wechatuigrabber', 'alltags', 'douyinsharingan'}, 'Unsupported project'
+          assert os.environ['PROJECT'] in {'ccvideobg', 'dynamicisland', 'rascalgroupactive', 'SuperModule', 'wechatuigrabber', 'alltags', 'douyinsharingan', 'wechatmessagegradient'}, 'Unsupported project'
           assert os.environ['SCHEME'] in {'rootless', 'roothide', 'both'}, 'Unsupported scheme'
           assert not os.environ['RELEASE_SUFFIX'] or re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}',os.environ['RELEASE_SUFFIX']), 'Invalid candidate suffix'
           assert os.environ['OUTPUT'] in {'deb','dylib'}
@@ -260,7 +260,7 @@ jobs:
           RELEASE_SUFFIX: ${{ inputs.release_suffix }}
           VERSION: ${{ steps.build.outputs.version }}
         run: |
-          python3 - <<'PY'
+          if ! python3 - >>"$RUNNER_TEMP/private-build.log" 2>&1 <<'PY'
           import os,json,pathlib,urllib.request,urllib.error,urllib.parse
           base='https://api.github.com/repos/steventaohb/deb'
           headers={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'User-Agent':'rascal-private-build','Accept':'application/vnd.github+json'}
@@ -268,6 +268,8 @@ jobs:
               h=dict(headers)
               if data is not None:h['Content-Type']=content_type
               with urllib.request.urlopen(urllib.request.Request(url,data=data,headers=h),timeout=90) as r:return json.load(r)
+          repository=request(base)
+          assert repository['full_name']=='steventaohb/deb' and repository['private'] and repository['visibility']=='private'
           project=os.environ['PROJECT'];version=os.environ['VERSION'];kind=os.environ['OUTPUT'];tag=project+('-dylib' if kind=='dylib' else '')+'-v'+version
           suffix=os.environ['RELEASE_SUFFIX']
           if suffix: tag+='-'+suffix
@@ -292,26 +294,33 @@ jobs:
               url=release['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(p.name)
               uploaded=request(url,p.read_bytes(),'application/octet-stream')
               assert uploaded['size']==p.stat().st_size
-          print(f'{expected_count} deb package(s) ({label}) published to the private repository; no public artifacts created.')
           PY
+          then
+            echo 'Private Release publication failed. Details withheld from public logs.'
+            exit 1
+          fi
+          echo 'Rootless deb published privately; no public artifacts created.'
       - name: Save failure log privately
         if: failure()
         env:
           RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          RELEASE_SUFFIX: ${{ inputs.release_suffix }}
         run: |
           python3 - <<'PY'
           import os,json,base64,urllib.request,urllib.error,pathlib
           log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
           if not log.exists(): raise SystemExit(0)
           text='\n'.join(log.read_text(errors='replace').splitlines()[-160:])
-          base='https://api.github.com/repos/steventaohb/deb/contents/build-logs/last-failure.log'
+          suffix=os.environ['RELEASE_SUFFIX']
+          branch='candidates/wechatmessagegradient-'+suffix
+          base='https://api.github.com/repos/steventaohb/deb/contents/build-logs/wechatmessagegradient/'+suffix+'.log'
           h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'User-Agent':'rascal-private-build','Accept':'application/vnd.github+json','Content-Type':'application/json'}
           sha=None
           try:
-              with urllib.request.urlopen(urllib.request.Request(base,headers=h),timeout=60) as r: sha=json.load(r)['sha']
+              with urllib.request.urlopen(urllib.request.Request(base+'?ref='+branch,headers=h),timeout=60) as r: sha=json.load(r)['sha']
           except urllib.error.HTTPError as e:
               if e.code!=404: raise
-          body={'message':'ci: temporary failure log','content':base64.b64encode(text.encode()).decode(),'branch':'main'}
+          body={'message':'ci: temporary failure log','content':base64.b64encode(text.encode()).decode(),'branch':branch}
           if sha: body['sha']=sha
           req=urllib.request.Request(base,data=json.dumps(body).encode(),method='PUT',headers=h)
           urllib.request.urlopen(req,timeout=60).read()
