@@ -19,7 +19,7 @@ on:
         options: [deb, dylib]
         default: deb
       release_suffix:
-        description: Optional immutable candidate suffix (lowercase letters, digits and hyphens)
+        description: Optional immutable release suffix; empty is formal WBL release
         type: string
         default: ''
       source_sha:
@@ -288,7 +288,7 @@ jobs:
           try:release=request(base+'/releases/tags/'+tag)
           except urllib.error.HTTPError as e:
               if e.code!=404:raise RuntimeError('Private Release access failed') from None
-              release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':sha,'name':project+' v'+version,'body':release_body,'draft':False,'prerelease':True}).encode())
+              release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':sha,'name':project+' v'+version,'body':release_body,'draft':False,'prerelease': not (project=='wechatbubbleliquid' and not suffix)}).encode())
           # Do not overwrite existing releases silently; bump the source version.
           assert not release['assets'], 'Release already contains assets; bump version or inspect private Release'
           assert release.get('body')==release_body, 'Release description differs; bump version or inspect private Release'
@@ -339,7 +339,7 @@ jobs:
               if data is not None: headers['Content-Type']=kind
               with urllib.request.urlopen(urllib.request.Request(url,headers=headers,data=data),timeout=90) as r:return json.load(r)
           tag='wbl-ci-failure-'+os.environ['GITHUB_RUN_ID']
-          release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL candidate build failure','draft':False,'prerelease':True}).encode())
+          release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL candidate build failure','draft':False,'prerelease': not (project=='wechatbubbleliquid' and not suffix)}).encode())
           request(release['upload_url'].split('{')[0]+'?name=private-build.log',text.encode(),'application/octet-stream')
           print('Failure log saved privately for owner review.')
           PY
