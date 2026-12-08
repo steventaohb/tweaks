@@ -1,4 +1,4 @@
-name: Build private tweaks
+name: WBL contour private candidate
 on:
   workflow_dispatch:
     inputs:
@@ -6,13 +6,13 @@ on:
         description: Private source project folder
         type: choice
         options: [ccvideobg, dynamicisland, rascalgroupactive, SuperModule, wechatuigrabber, alltags, douyinsharingan, wechatmessagegradient, wechatbubbleliquid]
-        default: ccvideobg
+        default: wechatbubbleliquid
       scheme:
         description: Package scheme
         required: true
         type: choice
         options: [rootless, roothide, both]
-        default: both
+        default: rootless
       output:
         description: Private release output format
         type: choice
@@ -53,6 +53,8 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,re
+          assert os.environ['PROJECT']=='wechatbubbleliquid' and os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'
+          assert os.environ['RELEASE_SUFFIX'].startswith('contour031-'), 'Nonempty isolated contour suffix required'
           assert os.environ['PROJECT'] in {'ccvideobg', 'dynamicisland', 'rascalgroupactive', 'SuperModule', 'wechatuigrabber', 'alltags', 'douyinsharingan', 'wechatmessagegradient', 'wechatbubbleliquid'}, 'Unsupported project'
           assert os.environ['SCHEME'] in {'rootless', 'roothide', 'both'}, 'Unsupported scheme'
           assert not os.environ['RELEASE_SUFFIX'] or re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}',os.environ['RELEASE_SUFFIX']), 'Invalid candidate suffix'
@@ -97,7 +99,32 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
           brew install ldid dpkg xz
           mkdir -p "$THEOS/sdks"
-          cp -R sdk-source/iPhoneOS16.5.sdk "$THEOS/sdks/"
+          # Upstream path is mislabeled; metadata, target and destination are REAL 16.4.
+          python3 - <<'PY'
+          import plistlib,pathlib
+          d=plistlib.loads(pathlib.Path('sdk-source/iPhoneOS16.5.sdk/SDKSettings.plist').read_bytes())
+          assert d.get('Version')=='16.4' and d.get('CanonicalName')=='iphoneos16.4'
+          print('Pinned upstream SDK metadata: 16.4 / iphoneos16.4 (not 16.5)')
+          PY
+          cp -R sdk-source/iPhoneOS16.5.sdk "$THEOS/sdks/iPhoneOS16.4.sdk"
+      - name: Snapshot private source and build metadata
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          python3 - <<'PY'
+          import subprocess,pathlib,zipfile,hashlib,json,os,plistlib
+          root=pathlib.Path('private-source'); project=root/'wechatbubbleliquid'
+          paths=subprocess.check_output(['git','-C',str(root),'ls-files','wechatbubbleliquid'],text=True).splitlines()
+          assert len(paths)==52
+          files=[]
+          with zipfile.ZipFile(pathlib.Path(os.environ['RUNNER_TEMP'])/'candidate-source.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for name in sorted(paths):
+                  b=(root/name).read_bytes(); rel=str(pathlib.Path(name).relative_to('wechatbubbleliquid'))
+                  z.writestr('source/'+rel,b);files.append({'path':rel,'size':len(b),'sha256':hashlib.sha256(b).hexdigest()})
+          sdk=pathlib.Path(os.environ['THEOS'])/'sdks/iPhoneOS16.4.sdk/SDKSettings.plist'
+          meta={'source_sha':os.environ['SOURCE_SHA'],'run_id':os.environ['GITHUB_RUN_ID'],'workflow_sha':os.environ['GITHUB_SHA'],'sdk_version':plistlib.loads(sdk.read_bytes())['Version'],'sdk_settings_sha256':hashlib.sha256(sdk.read_bytes()).hexdigest(),'sdk_repository_sha':'0222fd5413cf4b9af096f37b4621afa2688572f7','toolchain_sha':'3ac89c984ec652fd16bcd91b33ae16de45ce76fa','files':files,'scope':'private engineering candidate, not visual acceptance'}
+          (pathlib.Path(os.environ['RUNNER_TEMP'])/'build-metadata.json').write_text(json.dumps(meta,indent=2))
+          PY
       - name: Compile selected scheme with private logs
         id: build
         shell: bash
@@ -277,7 +304,7 @@ jobs:
           if suffix: tag+='-'+suffix
           scheme=os.environ['SCHEME']
           label,expected_count={'rootless':('Rootless',1),'roothide':('Roothide',1),'both':('Rootless and Roothide',2)}[scheme]
-          release_body=f'{label}; {expected_count} deb package(s); author rascal.'
+          release_body=f'{label}; {expected_count} deb package(s); author rascal. PRIVATE ENGINEERING CANDIDATE ONLY. Not accepted as a universal one-logical-message-one-contour fix; optical seams, bounded/cold fallback and real-device matrix remain unverified.'
           root=pathlib.Path('private-source')
           packages=sorted((root/project/('standalone' if kind=='dylib' else 'packages')).glob('*.dylib' if kind=='dylib' else '*.deb'))
           if kind=='dylib': release_body=label+' standalone dylib diagnostic candidate; author rascal.'
@@ -288,7 +315,7 @@ jobs:
           try:release=request(base+'/releases/tags/'+tag)
           except urllib.error.HTTPError as e:
               if e.code!=404:raise RuntimeError('Private Release access failed') from None
-              release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':sha,'name':project+' v'+version,'body':release_body,'draft':False,'prerelease': not (project=='wechatbubbleliquid' and not suffix)}).encode())
+              release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':sha,'name':project+' v'+version,'body':release_body,'draft':False,'prerelease': True}).encode())
           # Do not overwrite existing releases silently; bump the source version.
           assert not release['assets'], 'Release already contains assets; bump version or inspect private Release'
           assert release.get('body')==release_body, 'Release description differs; bump version or inspect private Release'
@@ -298,40 +325,46 @@ jobs:
               assert uploaded['size']==p.stat().st_size
           print(f'{expected_count} deb package(s) ({label}) published to the private repository; no public artifacts created.')
           PY
-      - name: Save failure log privately
-        if: failure() && inputs.project != 'wechatbubbleliquid'
+      - name: Preserve complete successful evidence privately
         env:
           RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          RELEASE_SUFFIX: ${{ inputs.release_suffix }}
+          VERSION: ${{ steps.build.outputs.version }}
         run: |
           python3 - <<'PY'
-          import os,json,base64,urllib.request,urllib.error,pathlib
-          log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
-          if not log.exists(): raise SystemExit(0)
-          text='\n'.join(log.read_text(errors='replace').splitlines()[-160:])
-          base='https://api.github.com/repos/steventaohb/deb/contents/build-logs/last-failure.log'
-          h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'User-Agent':'rascal-private-build','Accept':'application/vnd.github+json','Content-Type':'application/json'}
-          sha=None
-          try:
-              with urllib.request.urlopen(urllib.request.Request(base,headers=h),timeout=60) as r: sha=json.load(r)['sha']
-          except urllib.error.HTTPError as e:
-              if e.code!=404: raise
-          body={'message':'ci: temporary failure log','content':base64.b64encode(text.encode()).decode(),'branch':'main'}
-          if sha: body['sha']=sha
-          req=urllib.request.Request(base,data=json.dumps(body).encode(),method='PUT',headers=h)
-          urllib.request.urlopen(req,timeout=60).read()
-          print('Failure log saved privately for owner review.')
+          import os,json,pathlib,urllib.request,urllib.parse,hashlib,subprocess
+          base='https://api.github.com/repos/steventaohb/deb'
+          h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'wbl-contour-evidence'}
+          def req(url,b=None):
+              headers=dict(h)
+              if b is not None:headers['Content-Type']='application/octet-stream'
+              with urllib.request.urlopen(urllib.request.Request(url,data=b,headers=headers),timeout=120) as r:return json.load(r)
+          tag='wechatbubbleliquid-v'+os.environ['VERSION']+'-'+os.environ['RELEASE_SUFFIX']
+          release=req(base+'/releases/tags/'+tag);assert release['prerelease'] and not release['draft']
+          temp=pathlib.Path(os.environ['RUNNER_TEMP']);m=json.loads((temp/'build-metadata.json').read_text())
+          project=pathlib.Path('private-source/wechatbubbleliquid')
+          package=next((project/'packages').glob('*.deb'))
+          m['package_sha256']=hashlib.sha256(package.read_bytes()).hexdigest()
+          m['gate']='test_source.py zero skipped tests; rootless arm64+arm64e Theos build and package verifier passed'
+          (temp/'build-metadata.json').write_text(json.dumps(m,indent=2))
+          for name in ['private-build.log','candidate-source.zip','build-metadata.json']:
+              p=temp/name;assert p.is_file()
+              a=req(release['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(name),p.read_bytes());assert a['size']==p.stat().st_size
+          print('Complete logs, exact source snapshot and build metadata retained only in private prerelease.')
           PY
       - name: Save WBL failure log to private Release
         if: failure() && inputs.project == 'wechatbubbleliquid'
         env:
           RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
           SOURCE_SHA: ${{ inputs.source_sha }}
+          PROJECT: ${{ inputs.project }}
+          RELEASE_SUFFIX: ${{ inputs.release_suffix }}
         run: |
           python3 - <<'PY'
           import os,json,base64,urllib.request,urllib.error,pathlib
           log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
           if not log.exists(): raise SystemExit(0)
-          text='\n'.join(log.read_text(errors='replace').splitlines()[-160:])
+          text=log.read_text(errors='replace')
           base='https://api.github.com/repos/steventaohb/deb'
           h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'User-Agent':'wbl-private-build','Accept':'application/vnd.github+json'}
           def request(url,data=None,kind='application/json'):
@@ -339,7 +372,7 @@ jobs:
               if data is not None: headers['Content-Type']=kind
               with urllib.request.urlopen(urllib.request.Request(url,headers=headers,data=data),timeout=90) as r:return json.load(r)
           tag='wbl-ci-failure-'+os.environ['GITHUB_RUN_ID']
-          release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL candidate build failure','draft':False,'prerelease': not (project=='wechatbubbleliquid' and not suffix)}).encode())
+          release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL candidate build failure','body':'Private build log for run '+os.environ['GITHUB_RUN_ID']+'.','draft':False,'prerelease':True}).encode())
           request(release['upload_url'].split('{')[0]+'?name=private-build.log',text.encode(),'application/octet-stream')
           print('Failure log saved privately for owner review.')
           PY
