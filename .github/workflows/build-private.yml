@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-publish:
-    if: inputs.project == 'wechatbubbleliquid' && inputs.source_sha == '6d68439231acf219588091d1f0b6f898dbaa9163' && inputs.release_suffix == 'ci-entry-6d684392-evidence-20261210a' && github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true'
+    if: inputs.project == 'wechatbubbleliquid' && inputs.source_sha == '6d68439231acf219588091d1f0b6f898dbaa9163' && inputs.release_suffix == 'ci-entry-6d684392-evidence-20261210b' && github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true'
     runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'alltags') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     env:
@@ -316,6 +316,7 @@ jobs:
           SCHEME: ${{ inputs.scheme }}
           OUTPUT: ${{ inputs.output }}
           RELEASE_SUFFIX: ${{ inputs.release_suffix }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
           VERSION: ${{ steps.build.outputs.version }}
         run: |
           python3 - <<'PY'
