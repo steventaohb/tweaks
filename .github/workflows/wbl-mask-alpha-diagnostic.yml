@@ -1,0 +1,27 @@
+name: WBL isolated QuartzCore fixture alpha diagnostic
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  fixture:
+    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb'
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: steventaohb/deb
+          ref: ${{ inputs.source_sha }}
+          token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+      - name: Run the two mask fixture checks only
+        shell: bash
+        run: |
+          cd source/wechatbubbleliquid
+          python3 tests/test_native_mask.py
