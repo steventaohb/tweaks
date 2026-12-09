@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-publish:
-    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true'
+    if: inputs.project == 'wechatbubbleliquid' && inputs.source_sha == '6d68439231acf219588091d1f0b6f898dbaa9163' && inputs.release_suffix == 'ci-entry-6d684392' && github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true'
     runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'alltags') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     env:
@@ -419,7 +419,7 @@ jobs:
               if data is not None: headers['Content-Type']=kind
               with urllib.request.urlopen(urllib.request.Request(url,headers=headers,data=data),timeout=90) as r:return json.load(r)
           tag='wbl-ci-failure-'+os.environ['GITHUB_RUN_ID']
-          release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL candidate build failure','draft':False,'prerelease': not (project=='wechatbubbleliquid' and not suffix)}).encode())
+          release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL candidate build failure','draft':False,'prerelease': True}).encode())
           request(release['upload_url'].split('{')[0]+'?name=private-build.log',text.encode(),'application/octet-stream')
           print('Failure log saved privately for owner review.')
           PY
@@ -428,3 +428,4 @@ jobs:
         run: |
           rm -rf "$GITHUB_WORKSPACE/private-source"
           rm -f "$RUNNER_TEMP/private-build.log"
+          rm -rf "$RUNNER_TEMP/wbl-verified"
