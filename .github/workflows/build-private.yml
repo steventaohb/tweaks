@@ -1,4 +1,4 @@
-name: WBL isolated QuartzCore fixture alpha diagnostic
+name: WBL isolated synthetic mask pixel diagnostic
 on:
   workflow_dispatch:
     inputs:
@@ -16,7 +16,7 @@ on:
         default: deb
       release_suffix:
         type: string
-        default: diag-alpha-only
+        default: alpha-diagnostic-only
       source_sha:
         required: true
         type: string
@@ -35,31 +35,7 @@ jobs:
           token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
           path: source
           persist-credentials: false
-      - name: Run isolated test only; retain detail privately
-        env:
-          WRITE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
-          SOURCE_SHA: ${{ inputs.source_sha }}
-          RUN_ID: ${{ github.run_id }}
+      - name: Run single synthetic-only test and expose pixels
         run: |
           cd source/wechatbubbleliquid
-          set +e
-          python3 tests/test_native_mask.py > "$RUNNER_TEMP/mask-diagnostic.log" 2>&1
-          result=$?
-          set -e
-          LOG="$RUNNER_TEMP/mask-diagnostic.log" python3 - <<'PY2'
-          import os,json,urllib.request,base64
-          token=os.environ['WRITE_TOKEN']; assert token
-          api='https://api.github.com/repos/steventaohb/deb'
-          def req(path,method='GET',body=None):
-              data=None if body is None else json.dumps(body).encode()
-              q=urllib.request.Request(api+path,data=data,method=method,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','Content-Type':'application/json','User-Agent':'private-mask-alpha-diagnostic'})
-              with urllib.request.urlopen(q,timeout=45) as x:return json.load(x)
-          base=req('/git/commits/'+os.environ['SOURCE_SHA']); branch='diagnostics/wbl-mask-alpha-'+os.environ['RUN_ID']
-          blob=req('/git/blobs','POST',{'content':base64.b64encode(open(os.environ['LOG'],'rb').read()).decode(),'encoding':'base64'})
-          tree=req('/git/trees','POST',{'base_tree':base['tree']['sha'],'tree':[{'path':'fixture-diagnosis/mask-alpha.log','mode':'100644','type':'blob','sha':blob['sha']}]})
-          cm=req('/git/commits','POST',{'message':'diagnostic: QuartzCore fixture pixel measurements','tree':tree['sha'],'parents':[base['sha']]})
-          req('/git/refs','POST',{'ref':'refs/heads/'+branch,'sha':cm['sha']})
-          print('PRIVATE_DIAGNOSTIC_LOG_STORED')
-          PY2
-          echo "single_module_exit=$result; details private"
-          exit 0
+          python3 tests/test_native_mask.py
