@@ -1,4 +1,4 @@
-name: Build private tweaks
+name: WBL async-commit fix2 private gate
 on:
   workflow_dispatch:
     inputs:
@@ -6,26 +6,22 @@ on:
         description: Private source project folder
         type: choice
         options: [ccvideobg, dynamicisland, rascalgroupactive, SuperModule, wechatuigrabber, alltags, douyinsharingan, wechatmessagegradient, wechatbubbleliquid]
-        default: ccvideobg
+        default: wechatbubbleliquid
       scheme:
         description: Package scheme
         required: true
         type: choice
         options: [rootless, roothide, both]
-        default: both
+        default: rootless
       output:
         description: Private release output format
         type: choice
         options: [deb, dylib]
         default: deb
       release_suffix:
-        description: Optional immutable release suffix; empty is formal WBL release
+        description: Required unique diagnostic candidate suffix
         type: string
         default: ''
-      verify_existing_wmg_release:
-        description: Verify existing WMG formal asset without overwriting it
-        type: boolean
-        default: false
       source_sha:
         description: Full 40-character commit SHA from steventaohb/deb
         required: true
@@ -47,7 +43,6 @@ jobs:
     steps:
       - name: Validate trusted request
         env:
-          VERIFY_EXISTING: ${{ inputs.verify_existing_wmg_release }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           PROJECT: ${{ inputs.project }}
           SCHEME: ${{ inputs.scheme }}
@@ -58,6 +53,8 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,re
+          assert os.environ['PROJECT']=='wechatbubbleliquid' and os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'
+          assert os.environ['RELEASE_SUFFIX'].startswith('asyncfix2c-'), 'Nonempty isolated async-commit suffix required'
           assert os.environ['PROJECT'] in {'ccvideobg', 'dynamicisland', 'rascalgroupactive', 'SuperModule', 'wechatuigrabber', 'alltags', 'douyinsharingan', 'wechatmessagegradient', 'wechatbubbleliquid'}, 'Unsupported project'
           assert os.environ['SCHEME'] in {'rootless', 'roothide', 'both'}, 'Unsupported scheme'
           assert not os.environ['RELEASE_SUFFIX'] or re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}',os.environ['RELEASE_SUFFIX']), 'Invalid candidate suffix'
@@ -68,7 +65,6 @@ jobs:
           assert os.environ['PROJECT']!='wechatmessagegradient' or (os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'), 'WeChatMessageGradient supports rootless deb output only'
           assert os.environ['PROJECT']!='wechatbubbleliquid' or (os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'), 'WBL rootless deb only'
           assert re.fullmatch(r'[0-9a-fA-F]{40}', os.environ['SOURCE_SHA']), 'Use an exact private commit SHA'
-          assert os.environ['VERIFY_EXISTING'] != 'true' or (os.environ['PROJECT']=='wechatmessagegradient' and not os.environ['RELEASE_SUFFIX']), 'Existing-release verification is WMG formal only'
           assert os.environ['READ_TOKEN'] and os.environ['WRITE_TOKEN'], 'Configure restricted Actions Secrets first'
           PY
       - name: Checkout private source without persistent credentials
@@ -103,14 +99,73 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
           brew install ldid dpkg xz
           mkdir -p "$THEOS/sdks"
-          cp -R sdk-source/iPhoneOS16.5.sdk "$THEOS/sdks/"
+          # Upstream path is mislabeled; metadata, target and destination are REAL 16.4.
+          python3 - <<'PY'
+          import plistlib,pathlib
+          d=plistlib.loads(pathlib.Path('sdk-source/iPhoneOS16.5.sdk/SDKSettings.plist').read_bytes())
+          assert d.get('Version')=='16.4' and d.get('CanonicalName')=='iphoneos16.4'
+          print('Pinned upstream SDK metadata: 16.4 / iphoneos16.4 (not 16.5)')
+          PY
+          cp -R sdk-source/iPhoneOS16.5.sdk "$THEOS/sdks/iPhoneOS16.4.sdk"
+      - name: Snapshot private source and build metadata
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          python3 - <<'PY'
+          import subprocess,pathlib,zipfile,hashlib,json,os,plistlib
+          root=pathlib.Path('private-source'); project=root/'wechatbubbleliquid'
+          paths=subprocess.check_output(['git','-C',str(root),'ls-files','wechatbubbleliquid'],text=True).splitlines()
+          assert len(paths)==63
+          files=[]
+          with zipfile.ZipFile(pathlib.Path(os.environ['RUNNER_TEMP'])/'candidate-source.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for name in sorted(paths):
+                  b=(root/name).read_bytes(); rel=str(pathlib.Path(name).relative_to('wechatbubbleliquid'))
+                  z.writestr('source/'+rel,b);files.append({'path':rel,'size':len(b),'sha256':hashlib.sha256(b).hexdigest()})
+          sdk=pathlib.Path(os.environ['THEOS'])/'sdks/iPhoneOS16.4.sdk/SDKSettings.plist'
+          meta={'source_sha':os.environ['SOURCE_SHA'],'run_id':os.environ['GITHUB_RUN_ID'],'workflow_sha':os.environ['GITHUB_SHA'],'sdk_version':plistlib.loads(sdk.read_bytes())['Version'],'sdk_settings_sha256':hashlib.sha256(sdk.read_bytes()).hexdigest(),'sdk_repository_sha':'0222fd5413cf4b9af096f37b4621afa2688572f7','toolchain_sha':'3ac89c984ec652fd16bcd91b33ae16de45ce76fa','files':files,'scope':'private engineering candidate, not visual acceptance'}
+          (pathlib.Path(os.environ['RUNNER_TEMP'])/'build-metadata.json').write_text(json.dumps(meta,indent=2))
+          PY
+      - name: Supplemental private diagnostic contracts
+        shell: bash
+        run: |
+          if ! python3 - >"$RUNNER_TEMP/private-build.log" 2>&1 <<'PY'
+          import pathlib,re,hashlib,json,os
+          root=pathlib.Path('private-source/wechatbubbleliquid')
+          meta=json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'build-metadata.json').read_text())
+          for f in meta['files']:assert hashlib.sha256((root/f['path']).read_bytes()).hexdigest()==f['sha256']
+          files=list((root/'Sources').glob('*'))
+          diag=next(p for p in files if p.name.endswith('Diagnostics.m')).read_text()
+          allowed=set(re.findall(r'@"([a-z][a-z.\-]+)"',diag.split(']) {',1)[0]))
+          assert len(allowed)>25
+          sites=0
+          for p in files:
+           if not p.is_file():continue
+           text=p.read_text()
+           for arg in re.findall(r'\b[a-z_]+_event\((.*?)\);',text):
+            if re.fullmatch(r'NSString\s*\*\s*[a-zA-Z_]+',arg):continue # declaration, not an event call
+            literals=re.findall(r'@"([a-z][a-z.\-]+)"',arg)
+            assert literals and set(literals)<=allowed
+            for token in ('description','exception.reason','stringWithFormat','%p','messageWrap','localID','serverID'):assert token not in arg
+            sites+=1
+          assert sites>=25
+          reader=next(p for p in files if p.name.endswith('ContourReader.h')).read_text()
+          read=reader.split('static int ',1)[-1]
+          # Production reader's main input routine follows its last static int declaration.
+          read=reader[reader.rfind('static int '):]
+          returns=re.findall(r'\b[a-z_]+_event\(@"([a-z.\-]+)"\);return (-1|0);',read)
+          assert len(returns)==read.count('return -1;')+read.count('return 0;') and len(returns)>=12
+          assert all(code in allowed for code,_ in returns)
+          for token in ('status.count<64','events.count==48','n<1000000000ULL'):assert token in diag
+          print('PASS: supplemental fixed-event whitelist, reader return coverage, privacy and bounded storage assertions')
+          PY
+          then
+            echo 'Supplemental contracts failed; details retained privately.'
+            exit 1
+          fi
       - name: Compile selected scheme with private logs
         id: build
         shell: bash
         env:
-          VERIFY_EXISTING: ${{ inputs.verify_existing_wmg_release }}
-          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
-          SOURCE_SHA: ${{ inputs.source_sha }}
           PROJECT: ${{ inputs.project }}
           SCHEME: ${{ inputs.scheme }}
           OUTPUT: ${{ inputs.output }}
@@ -126,24 +181,8 @@ jobs:
           esac
           # Never stream compiler errors/source snippets to this public run.
           LOG="$RUNNER_TEMP/private-build.log"
-          if [ "$PROJECT" = wechatmessagegradient ]; then
-            export ADDITIONAL_CFLAGS='-Werror'
-            export THEOS_VERBOSE=1
-          fi
           if ! ( \
               { [ ! -f tests/test_source.py ] || python3 tests/test_source.py; } && \
-              { if [ "$PROJECT" = wechatmessagegradient ]; then
-                  VERSION=$(python3 -c 'from pathlib import Path; print(dict(line.split(":",1) for line in Path("control").read_text().splitlines() if ":" in line)["Version"].strip())') &&
-                  { for ARCH in arm64 arm64e; do
-                      xcrun clang -target "$ARCH-apple-ios15.0" -isysroot "$THEOS/sdks/iPhoneOS16.5.sdk" -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra -Werror -I./Headers -I./Sources -DRASCAL_WECHATMESSAGEGRADIENT_VERSION=\"$VERSION\" Sources/RascalWeChatMessageGradientNativeEntry.m Sources/RascalWeChatMessageGradientTraySupport.m Sources/RascalWeChatMessageGradientDiagnosticExport.m || exit 1;
-                    done; } &&
-                  echo 'PASS: arm64/arm64e production entry SDK compile -Wall -Wextra -Werror' &&
-                  python3 tests/test_entry_runtime.py &&
-                  xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -framework Foundation tests/provider_origin_fixture.m -o "$RUNNER_TEMP/provider-origin-fixture" &&
-                  "$RUNNER_TEMP/provider-origin-fixture" &&
-                  xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -Itests/stubs -framework Foundation -framework CoreGraphics tests/diagnostic_export_fixture.m -o "$RUNNER_TEMP/export-fixture" &&
-                  "$RUNNER_TEMP/export-fixture";
-                fi; } && \
               { [ "$PROJECT" != alltags ] || bash tests/run.sh; } && \
               { [ ! -f scripts/test_review.py ] || python3 scripts/test_review.py; } && \
               { [ ! -f scripts/check_release.py ] || python3 scripts/check_release.py; } && \
@@ -162,37 +201,9 @@ jobs:
                     else make clean all THEOS_PACKAGE_SCHEME=rootless; fi; } &&
                   mkdir -p standalone &&
                   cp ".theos/obj/$TWEAK_BINARY.dylib" "standalone/$OUTPUT_BINARY.dylib"
-                else sh build.sh "$@"; fi; } ) >"$LOG" 2>&1; then
+                else sh build.sh "$@"; fi; } ) >>"$LOG" 2>&1; then
             echo 'Build failed. Source/compiler output withheld from public logs.'
             exit 1
-          fi
-          if [ "$PROJECT" = wechatmessagegradient ]; then
-            if ! python3 - >>"$LOG" 2>&1 <<'PY'
-          import os,json,pathlib,urllib.request,hashlib,subprocess
-          root=pathlib.Path('.')
-          if os.environ.get('VERIFY_EXISTING')=='true':
-              h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'wmg-release-verifier'}
-              base='https://api.github.com/repos/steventaohb/deb'
-              def request(url,accept=None):
-                  return urllib.request.urlopen(urllib.request.Request(url,headers={**h,**({'Accept':accept} if accept else {})}),timeout=90)
-              version=dict(line.split(':',1) for line in (root/'control').read_text().splitlines() if ':' in line)['Version'].strip()
-              release=json.load(request(base+'/releases/tags/wechatmessagegradient-v'+version))
-              assert not release['draft'] and not release['prerelease'] and release['target_commitish']==os.environ['SOURCE_SHA']
-              assets=[x for x in release['assets'] if x['name'].endswith('.deb')];asset,=assets
-              data=request(asset['url'],'application/octet-stream').read()
-              assert 'sha256:'+hashlib.sha256(data).hexdigest()==asset['digest']
-              for f in (root/'packages').glob('*.deb'): f.unlink()
-              (root/'packages'/asset['name']).write_bytes(data)
-              print('VERIFYING EXISTING IMMUTABLE RELEASE ASSET',asset['name'],asset['digest'])
-          subprocess.run(['python3','tests/verify_entry_package.py'],check=True)
-          version=dict(line.split(':',1) for line in (root/'control').read_text().splitlines() if ':' in line)['Version'].strip()
-          out=root/'entry-delivery';out.mkdir(exist_ok=True)
-          with (out/('WeChatMessageGradient-'+version+'-source.zip')).open('wb') as f:
-              subprocess.run(['git','-C','..','archive','--format=zip','HEAD','wechatmessagegradient'],stdout=f,check=True)
-          PY
-            then
-              echo 'WMG package verification failed; details withheld.'; exit 1
-            fi
           fi
           if ! python3 - >>"$LOG" 2>&1 <<'PY'
           from pathlib import Path
@@ -310,7 +321,6 @@ jobs:
           fi
       - name: Publish debs only to private Release
         env:
-          VERIFY_EXISTING: ${{ inputs.verify_existing_wmg_release }}
           RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
           PROJECT: ${{ inputs.project }}
           SCHEME: ${{ inputs.scheme }}
@@ -331,7 +341,7 @@ jobs:
           if suffix: tag+='-'+suffix
           scheme=os.environ['SCHEME']
           label,expected_count={'rootless':('Rootless',1),'roothide':('Roothide',1),'both':('Rootless and Roothide',2)}[scheme]
-          release_body=f'{label}; {expected_count} deb package(s); author rascal.'
+          release_body=f'{label}; {expected_count} deb package(s); PRIVATE ASYNC-COMMIT REPAIR CANDIDATE ONLY. Bounded five-sample async layer-contents retry; deterministic Foundation/CoreGraphics runtime fixture, renderer unchanged. Not device visual acceptance; callbacks after the retry window may be missed.'
           root=pathlib.Path('private-source')
           packages=sorted((root/project/('standalone' if kind=='dylib' else 'packages')).glob('*.dylib' if kind=='dylib' else '*.deb'))
           if kind=='dylib': release_body=label+' standalone dylib diagnostic candidate; author rascal.'
@@ -339,87 +349,81 @@ jobs:
           assert len(packages)==expected_count, 'Unexpected deb count for selected scheme'
           import subprocess
           sha=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
-          try:release=request(base+'/releases/tags/'+tag)
+          try:
+              release=request(base+'/releases/tags/'+tag)
+              raise RuntimeError('Refuse preexisting release')
           except urllib.error.HTTPError as e:
               if e.code!=404:raise RuntimeError('Private Release access failed') from None
-              release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':sha,'name':project+' v'+version,'body':release_body,'draft':False,'prerelease': not (project in {'wechatbubbleliquid','wechatmessagegradient'} and not suffix)}).encode())
+              release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':sha,'name':project+' v'+version,'body':release_body,'draft':False,'prerelease': True}).encode())
           # Do not overwrite existing releases silently; bump the source version.
-          verifying=os.environ.get('VERIFY_EXISTING')=='true'
-          if verifying:
-              assert project=='wechatmessagegradient' and not suffix and release['target_commitish']==sha and not release['draft'] and not release['prerelease']
-              packages=[]
-          else:
-              assert not release['assets'], 'Release already contains assets; bump version or inspect private Release'
+          assert not release['assets'], 'Release already contains assets; bump version or inspect private Release'
           assert release.get('body')==release_body, 'Release description differs; bump version or inspect private Release'
-          if project=='wechatmessagegradient':
-              packages += sorted((root/project/'entry-delivery').glob('*'))
-              packages += [root/project/'tests/entry-runtime-results.json',pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log']
-          existing={a['name'] for a in release['assets']}
-          assert not (existing & {p.name for p in packages}), 'Evidence already exists; do not overwrite'
           for p in packages:
               url=release['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(p.name)
               uploaded=request(url,p.read_bytes(),'application/octet-stream')
               assert uploaded['size']==p.stat().st_size
           print(f'{expected_count} deb package(s) ({label}) published to the private repository; no public artifacts created.')
           PY
-      - name: Save failure log privately
-        if: failure() && inputs.project != 'wechatbubbleliquid' && inputs.project != 'wechatmessagegradient'
+      - name: Preserve complete successful evidence privately
         env:
           RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          RELEASE_SUFFIX: ${{ inputs.release_suffix }}
+          VERSION: ${{ steps.build.outputs.version }}
         run: |
           python3 - <<'PY'
-          import os,json,base64,urllib.request,urllib.error,pathlib
-          log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
-          if not log.exists(): raise SystemExit(0)
-          text='\n'.join(log.read_text(errors='replace').splitlines()[-160:])
-          base='https://api.github.com/repos/steventaohb/deb/contents/build-logs/last-failure.log'
-          h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'User-Agent':'rascal-private-build','Accept':'application/vnd.github+json','Content-Type':'application/json'}
-          sha=None
-          try:
-              with urllib.request.urlopen(urllib.request.Request(base,headers=h),timeout=60) as r: sha=json.load(r)['sha']
-          except urllib.error.HTTPError as e:
-              if e.code!=404: raise
-          body={'message':'ci: temporary failure log','content':base64.b64encode(text.encode()).decode(),'branch':'main'}
-          if sha: body['sha']=sha
-          req=urllib.request.Request(base,data=json.dumps(body).encode(),method='PUT',headers=h)
-          urllib.request.urlopen(req,timeout=60).read()
-          print('Failure log saved privately for owner review.')
-          PY
-      - name: Save WMG failure log privately without source mutation
-        if: failure() && inputs.project == 'wechatmessagegradient'
-        env:
-          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
-          SOURCE_SHA: ${{ inputs.source_sha }}
-        run: |
-          python3 - <<'PY'
-          import os,json,pathlib,urllib.request
-          log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
-          if not log.exists(): raise SystemExit(0)
-          h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'wmg-private-failure'}
-          def request(url,data,kind='application/json'):
-              return json.load(urllib.request.urlopen(urllib.request.Request(url,data=data,headers={**h,'Content-Type':kind}),timeout=90))
-          r=request('https://api.github.com/repos/steventaohb/deb/releases',json.dumps({'tag_name':'wmg-ci-failure-'+os.environ['GITHUB_RUN_ID'],'target_commitish':os.environ['SOURCE_SHA'],'name':'WMG verification failure','draft':False,'prerelease':True}).encode())
-          request(r['upload_url'].split('{')[0]+'?name=private-build.log',log.read_bytes(),'application/octet-stream')
+          import os,json,pathlib,urllib.request,urllib.parse,hashlib,subprocess
+          base='https://api.github.com/repos/steventaohb/deb'
+          h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'wbl-contour-evidence'}
+          def req(url,b=None):
+              headers=dict(h)
+              if b is not None:headers['Content-Type']='application/octet-stream'
+              with urllib.request.urlopen(urllib.request.Request(url,data=b,headers=headers),timeout=120) as r:return json.load(r)
+          tag='wechatbubbleliquid-v'+os.environ['VERSION']+'-'+os.environ['RELEASE_SUFFIX']
+          release=req(base+'/releases/tags/'+tag);assert release['prerelease'] and not release['draft']
+          temp=pathlib.Path(os.environ['RUNNER_TEMP']);m=json.loads((temp/'build-metadata.json').read_text())
+          project=pathlib.Path('private-source/wechatbubbleliquid')
+          package=next((project/'packages').glob('*.deb'))
+          m['package_sha256']=hashlib.sha256(package.read_bytes()).hexdigest()
+          for f in m['files']:
+              assert hashlib.sha256((pathlib.Path('private-source/wechatbubbleliquid')/f['path']).read_bytes()).hexdigest()==f['sha256']
+          m['source_unchanged']=True
+          m['diagnostic_only']=False
+          m['effect_fix_claimed']=False # device optics not claimed
+          m['repair_candidate']=True
+          m['build_marker']='wbl-contour-031-owner-cache-fix1-20261209'
+          m['device_root_cause_proven']=False
+          m['gate']='test_source.py zero skipped tests; rootless arm64+arm64e Theos build and package verifier passed'
+          (temp/'build-metadata.json').write_text(json.dumps(m,indent=2))
+          for name in ['private-build.log','candidate-source.zip','build-metadata.json']:
+              p=temp/name;assert p.is_file()
+              a=req(release['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(name),p.read_bytes());assert a['size']==p.stat().st_size
+          print('Complete logs, exact source snapshot and build metadata retained only in private prerelease.')
           PY
       - name: Save WBL failure log to private Release
         if: failure() && inputs.project == 'wechatbubbleliquid'
         env:
           RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
           SOURCE_SHA: ${{ inputs.source_sha }}
+          PROJECT: ${{ inputs.project }}
+          RELEASE_SUFFIX: ${{ inputs.release_suffix }}
         run: |
           python3 - <<'PY'
           import os,json,base64,urllib.request,urllib.error,pathlib
           log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
           if not log.exists(): raise SystemExit(0)
-          text='\n'.join(log.read_text(errors='replace').splitlines()[-160:])
+          text=log.read_text(errors='replace')
           base='https://api.github.com/repos/steventaohb/deb'
           h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'User-Agent':'wbl-private-build','Accept':'application/vnd.github+json'}
           def request(url,data=None,kind='application/json'):
               headers=dict(h)
               if data is not None: headers['Content-Type']=kind
               with urllib.request.urlopen(urllib.request.Request(url,headers=headers,data=data),timeout=90) as r:return json.load(r)
-          tag='wbl-ci-failure-'+os.environ['GITHUB_RUN_ID']
-          release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL candidate build failure','draft':False,'prerelease': not (project=='wechatbubbleliquid' and not suffix)}).encode())
+          tag='wechatbubbleliquid-v0.3.1-'+os.environ['RELEASE_SUFFIX']
+          try:release=request(base+'/releases/tags/'+tag)
+          except urllib.error.HTTPError as e:
+              if e.code!=404:raise
+              release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL async-commit rejected gate evidence','body':'Private failure evidence only. No accepted installable candidate.','prerelease':True}).encode())
+          assert release['prerelease'] and not release['draft'] and not release['assets']
           request(release['upload_url'].split('{')[0]+'?name=private-build.log',text.encode(),'application/octet-stream')
           print('Failure log saved privately for owner review.')
           PY
