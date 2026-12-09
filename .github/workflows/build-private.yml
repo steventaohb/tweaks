@@ -22,6 +22,10 @@ on:
         description: Optional immutable release suffix; empty is formal WBL release
         type: string
         default: ''
+      verify_existing_wmg_release:
+        description: Verify existing WMG formal asset without overwriting it
+        type: boolean
+        default: false
       source_sha:
         description: Full 40-character commit SHA from steventaohb/deb
         required: true
@@ -43,6 +47,7 @@ jobs:
     steps:
       - name: Validate trusted request
         env:
+          VERIFY_EXISTING: ${{ inputs.verify_existing_wmg_release }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           PROJECT: ${{ inputs.project }}
           SCHEME: ${{ inputs.scheme }}
@@ -63,6 +68,7 @@ jobs:
           assert os.environ['PROJECT']!='wechatmessagegradient' or (os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'), 'WeChatMessageGradient supports rootless deb output only'
           assert os.environ['PROJECT']!='wechatbubbleliquid' or (os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'), 'WBL rootless deb only'
           assert re.fullmatch(r'[0-9a-fA-F]{40}', os.environ['SOURCE_SHA']), 'Use an exact private commit SHA'
+          assert os.environ['VERIFY_EXISTING'] != 'true' or (os.environ['PROJECT']=='wechatmessagegradient' and not os.environ['RELEASE_SUFFIX']), 'Existing-release verification is WMG formal only'
           assert os.environ['READ_TOKEN'] and os.environ['WRITE_TOKEN'], 'Configure restricted Actions Secrets first'
           PY
       - name: Checkout private source without persistent credentials
@@ -102,6 +108,9 @@ jobs:
         id: build
         shell: bash
         env:
+          VERIFY_EXISTING: ${{ inputs.verify_existing_wmg_release }}
+          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
           PROJECT: ${{ inputs.project }}
           SCHEME: ${{ inputs.scheme }}
           OUTPUT: ${{ inputs.output }}
@@ -117,8 +126,24 @@ jobs:
           esac
           # Never stream compiler errors/source snippets to this public run.
           LOG="$RUNNER_TEMP/private-build.log"
+          if [ "$PROJECT" = wechatmessagegradient ]; then
+            export ADDITIONAL_CFLAGS='-Werror'
+            export THEOS_VERBOSE=1
+          fi
           if ! ( \
               { [ ! -f tests/test_source.py ] || python3 tests/test_source.py; } && \
+              { if [ "$PROJECT" = wechatmessagegradient ]; then
+                  VERSION=$(python3 -c 'from pathlib import Path; print(dict(line.split(":",1) for line in Path("control").read_text().splitlines() if ":" in line)["Version"].strip())') &&
+                  { for ARCH in arm64 arm64e; do
+                      xcrun clang -target "$ARCH-apple-ios15.0" -isysroot "$THEOS/sdks/iPhoneOS16.5.sdk" -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra -Werror -I./Headers -I./Sources -DRASCAL_WECHATMESSAGEGRADIENT_VERSION=\"$VERSION\" Sources/RascalWeChatMessageGradientNativeEntry.m Sources/RascalWeChatMessageGradientTraySupport.m Sources/RascalWeChatMessageGradientDiagnosticExport.m || exit 1;
+                    done; } &&
+                  echo 'PASS: arm64/arm64e production entry SDK compile -Wall -Wextra -Werror' &&
+                  python3 tests/test_entry_runtime.py &&
+                  xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -framework Foundation tests/provider_origin_fixture.m -o "$RUNNER_TEMP/provider-origin-fixture" &&
+                  "$RUNNER_TEMP/provider-origin-fixture" &&
+                  xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -Itests/stubs -framework Foundation -framework CoreGraphics tests/diagnostic_export_fixture.m -o "$RUNNER_TEMP/export-fixture" &&
+                  "$RUNNER_TEMP/export-fixture";
+                fi; } && \
               { [ "$PROJECT" != alltags ] || bash tests/run.sh; } && \
               { [ ! -f scripts/test_review.py ] || python3 scripts/test_review.py; } && \
               { [ ! -f scripts/check_release.py ] || python3 scripts/check_release.py; } && \
@@ -140,6 +165,34 @@ jobs:
                 else sh build.sh "$@"; fi; } ) >"$LOG" 2>&1; then
             echo 'Build failed. Source/compiler output withheld from public logs.'
             exit 1
+          fi
+          if [ "$PROJECT" = wechatmessagegradient ]; then
+            if ! python3 - >>"$LOG" 2>&1 <<'PY'
+          import os,json,pathlib,urllib.request,hashlib,subprocess
+          root=pathlib.Path('.')
+          if os.environ.get('VERIFY_EXISTING')=='true':
+              h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'wmg-release-verifier'}
+              base='https://api.github.com/repos/steventaohb/deb'
+              def request(url,accept=None):
+                  return urllib.request.urlopen(urllib.request.Request(url,headers={**h,**({'Accept':accept} if accept else {})}),timeout=90)
+              version=dict(line.split(':',1) for line in (root/'control').read_text().splitlines() if ':' in line)['Version'].strip()
+              release=json.load(request(base+'/releases/tags/wechatmessagegradient-v'+version))
+              assert not release['draft'] and not release['prerelease'] and release['target_commitish']==os.environ['SOURCE_SHA']
+              assets=[x for x in release['assets'] if x['name'].endswith('.deb')];asset,=assets
+              data=request(asset['url'],'application/octet-stream').read()
+              assert 'sha256:'+hashlib.sha256(data).hexdigest()==asset['digest']
+              for f in (root/'packages').glob('*.deb'): f.unlink()
+              (root/'packages'/asset['name']).write_bytes(data)
+              print('VERIFYING EXISTING IMMUTABLE RELEASE ASSET',asset['name'],asset['digest'])
+          subprocess.run(['python3','tests/verify_entry_package.py'],check=True)
+          version=dict(line.split(':',1) for line in (root/'control').read_text().splitlines() if ':' in line)['Version'].strip()
+          out=root/'entry-delivery';out.mkdir(exist_ok=True)
+          with (out/('WeChatMessageGradient-'+version+'-source.zip')).open('wb') as f:
+              subprocess.run(['git','-C','..','archive','--format=zip','HEAD','wechatmessagegradient'],stdout=f,check=True)
+          PY
+            then
+              echo 'WMG package verification failed; details withheld.'; exit 1
+            fi
           fi
           if ! python3 - >>"$LOG" 2>&1 <<'PY'
           from pathlib import Path
@@ -257,6 +310,7 @@ jobs:
           fi
       - name: Publish debs only to private Release
         env:
+          VERIFY_EXISTING: ${{ inputs.verify_existing_wmg_release }}
           RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
           PROJECT: ${{ inputs.project }}
           SCHEME: ${{ inputs.scheme }}
@@ -290,8 +344,18 @@ jobs:
               if e.code!=404:raise RuntimeError('Private Release access failed') from None
               release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':sha,'name':project+' v'+version,'body':release_body,'draft':False,'prerelease': not (project in {'wechatbubbleliquid','wechatmessagegradient'} and not suffix)}).encode())
           # Do not overwrite existing releases silently; bump the source version.
-          assert not release['assets'], 'Release already contains assets; bump version or inspect private Release'
+          verifying=os.environ.get('VERIFY_EXISTING')=='true'
+          if verifying:
+              assert project=='wechatmessagegradient' and not suffix and release['target_commitish']==sha and not release['draft'] and not release['prerelease']
+              packages=[]
+          else:
+              assert not release['assets'], 'Release already contains assets; bump version or inspect private Release'
           assert release.get('body')==release_body, 'Release description differs; bump version or inspect private Release'
+          if project=='wechatmessagegradient':
+              packages += sorted((root/project/'entry-delivery').glob('*'))
+              packages += [root/project/'tests/entry-runtime-results.json',pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log']
+          existing={a['name'] for a in release['assets']}
+          assert not (existing & {p.name for p in packages}), 'Evidence already exists; do not overwrite'
           for p in packages:
               url=release['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(p.name)
               uploaded=request(url,p.read_bytes(),'application/octet-stream')
@@ -299,7 +363,7 @@ jobs:
           print(f'{expected_count} deb package(s) ({label}) published to the private repository; no public artifacts created.')
           PY
       - name: Save failure log privately
-        if: failure() && inputs.project != 'wechatbubbleliquid'
+        if: failure() && inputs.project != 'wechatbubbleliquid' && inputs.project != 'wechatmessagegradient'
         env:
           RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
         run: |
@@ -321,6 +385,22 @@ jobs:
           urllib.request.urlopen(req,timeout=60).read()
           print('Failure log saved privately for owner review.')
           PY
+      - name: Save WMG failure log privately without source mutation
+        if: failure() && inputs.project == 'wechatmessagegradient'
+        env:
+          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          python3 - <<'PY'
+          import os,json,pathlib,urllib.request
+          log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
+          if not log.exists(): raise SystemExit(0)
+          h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'wmg-private-failure'}
+          def request(url,data,kind='application/json'):
+              return json.load(urllib.request.urlopen(urllib.request.Request(url,data=data,headers={**h,'Content-Type':kind}),timeout=90))
+          r=request('https://api.github.com/repos/steventaohb/deb/releases',json.dumps({'tag_name':'wmg-ci-failure-'+os.environ['GITHUB_RUN_ID'],'target_commitish':os.environ['SOURCE_SHA'],'name':'WMG verification failure','draft':False,'prerelease':True}).encode())
+          request(r['upload_url'].split('{')[0]+'?name=private-build.log',log.read_bytes(),'application/octet-stream')
+          PY
       - name: Save WBL failure log to private Release
         if: failure() && inputs.project == 'wechatbubbleliquid'
         env:
@@ -339,7 +419,7 @@ jobs:
               if data is not None: headers['Content-Type']=kind
               with urllib.request.urlopen(urllib.request.Request(url,headers=headers,data=data),timeout=90) as r:return json.load(r)
           tag='wbl-ci-failure-'+os.environ['GITHUB_RUN_ID']
-          release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL candidate build failure','draft':False,'prerelease': not (project in {'wechatbubbleliquid','wechatmessagegradient'} and not suffix)}).encode())
+          release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL candidate build failure','draft':False,'prerelease': not (project=='wechatbubbleliquid' and not suffix)}).encode())
           request(release['upload_url'].split('{')[0]+'?name=private-build.log',text.encode(),'application/octet-stream')
           print('Failure log saved privately for owner review.')
           PY
