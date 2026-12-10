@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-publish:
-    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && (inputs.project != 'wechatbubbleliquid' || (inputs.source_sha == 'a3fafb6faf14e47b3c297a7eb5438bfd60232e6e' && inputs.release_suffix == ''))
+    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && (inputs.project != 'wechatbubbleliquid' || (inputs.source_sha == '5b6cbc607820d417f0335735b5d44834ac9bcf76' && inputs.release_suffix == ''))
     runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'alltags') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     env:
@@ -360,7 +360,7 @@ jobs:
               import hashlib,subprocess
               work=root/project; evidence=work/'candidate-evidence'; evidence.mkdir(exist_ok=True)
               debs=sorted((work/'packages').glob('*.deb')); assert len(debs)==1
-              z=evidence/'WBL-0.4-source.zip'
+              z=evidence/'WBL-0.5-source.zip'
               with z.open('wb') as f: subprocess.run(['git','-C',str(root),'archive','--format=zip','HEAD',project],stdout=f,check=True)
               extracted=pathlib.Path(os.environ['RUNNER_TEMP'])/'wbl-verified'; subprocess.run(['dpkg-deb','-x',str(debs[0]),str(extracted)],check=True)
               dylibs=list(extracted.rglob('RascalWeChatBubbleLiquid.dylib')); assert len(dylibs)==1
