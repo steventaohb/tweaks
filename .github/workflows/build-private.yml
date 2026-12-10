@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-publish:
-    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && (inputs.project != 'wechatbubbleliquid' || (inputs.source_sha == '5b6cbc607820d417f0335735b5d44834ac9bcf76' && inputs.release_suffix == ''))
+    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && (inputs.project != 'wechatbubbleliquid' || (inputs.source_sha == '3e44bf7b7bc4ddfbf33f66208ec2d0fb831d0996' && inputs.release_suffix == ''))
     runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'alltags') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     env:
@@ -104,6 +104,7 @@ jobs:
           brew install ldid dpkg xz
           mkdir -p "$THEOS/sdks"
           cp -R sdk-source/iPhoneOS16.5.sdk "$THEOS/sdks/"
+          cp -R sdk-source/iPhoneOS16.5.sdk "$THEOS/sdks/iPhoneOS16.4.sdk"
       - name: Compile selected scheme with private logs
         id: build
         shell: bash
@@ -360,7 +361,7 @@ jobs:
               import hashlib,subprocess
               work=root/project; evidence=work/'candidate-evidence'; evidence.mkdir(exist_ok=True)
               debs=sorted((work/'packages').glob('*.deb')); assert len(debs)==1
-              z=evidence/'WBL-0.5-source.zip'
+              z=evidence/'WBL-0.6-source.zip'
               with z.open('wb') as f: subprocess.run(['git','-C',str(root),'archive','--format=zip','HEAD',project],stdout=f,check=True)
               extracted=pathlib.Path(os.environ['RUNNER_TEMP'])/'wbl-verified'; subprocess.run(['dpkg-deb','-x',str(debs[0]),str(extracted)],check=True)
               dylibs=list(extracted.rglob('RascalWeChatBubbleLiquid.dylib')); assert len(dylibs)==1
@@ -368,7 +369,7 @@ jobs:
               dylib=evidence/'RascalWeChatBubbleLiquid.dylib'; shutil.copy2(dylibs[0],dylib)
               runtime=work/'tests/entry-runtime-results.json'; assert runtime.is_file()
               report=json.loads(runtime.read_text()); assert report['external_image'].startswith('true dlopen') and report['device_tested'] is False and report['results'] and all(x['status']=='passed' for x in report['results'])
-              summary=evidence/'test-summary.txt'; summary.write_text('WBL formal test summary\nsource_sha='+os.environ['SOURCE_SHA']+'\nmacOS runtime fixture: PASS ('+str(len(report['results']))+' cases)\nproduction source compiled arm64/arm64e with -Werror: PASS\npackage verifier: PASS\ndevice_tested=false\n')
+              summary=evidence/'test-summary.txt'; summary.write_text('WBL 0.6 Rootless full test summary\nsource_sha='+os.environ['SOURCE_SHA']+'\nmacOS full zero-skip gate: PASS\n0.5 entry runtime scenarios: '+str(len(report['results']))+' PASS\nproduction source compiled arm64/arm64e with -Werror: PASS\nRootless Theos deb + package verifier: PASS\ndevice_tested=false\nvisual_acceptance=not performed\n')
               log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'; assert log.is_file()
               assets=debs+[z,dylib,runtime,summary,log]
               sums=evidence/'SHA256SUMS'; sums.write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in assets))
