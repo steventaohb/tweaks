@@ -1,44 +1,39 @@
 name: Build WBL voice candidate (private output)
 on:
   workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact private source commit
+        required: true
+        type: string
 permissions:
   contents: read
-concurrency:
-  group: wbl-voice-wbl06-voice-2-v2
-  cancel-in-progress: false
 jobs:
   build:
-    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.ref == 'refs/heads/ci/wbl06-voice-candidate-2-v3'
+    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true'
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       THEOS: ${{ github.workspace }}/theos-roothide
-      SOURCE_SHA: 024a7a493879df9200ce10de9dc3d51b38cf674a
-      CANDIDATE: wbl06-voice-candidate-2-v3-run2
+      SOURCE_SHA: ${{ inputs.source_sha }}
     steps:
-      - name: Validate restricted credentials
+      - name: Validate restricted credentials and exact source ref
         env:
           READ_TOKEN: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
           WRITE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
         run: |
           python3 - <<'PY'
-          import os
-          assert os.environ['READ_TOKEN'] and os.environ['WRITE_TOKEN'], 'Restricted build secrets required'
+          import os,re
+          assert os.environ['READ_TOKEN'] and os.environ['WRITE_TOKEN']
+          assert re.fullmatch(r'[0-9a-f]{40}',os.environ['SOURCE_SHA'])
           PY
-      - name: Checkout exact private candidate
+      - name: Checkout exact private source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: steventaohb/deb
-          ref: 024a7a493879df9200ce10de9dc3d51b38cf674a
+          ref: ${{ inputs.source_sha }}
           token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
           path: private-source
-          persist-credentials: false
-          fetch-depth: 1
-      - name: Checkout pinned public workflow
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: ${{ github.sha }}
-          path: workflow-source
           persist-credentials: false
           fetch-depth: 1
       - name: Checkout pinned Theos
@@ -57,103 +52,55 @@ jobs:
           path: sdk-source
           sparse-checkout: iPhoneOS16.5.sdk
           persist-credentials: false
-      - name: Prepare pinned Apple tools
+      - name: Prepare Apple toolchain without public details
+        shell: bash
         run: |
           set -euo pipefail
           sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
           set +e
           brew install ldid dpkg xz >"$RUNNER_TEMP/brew-tools.log" 2>&1
-          brew_status=$?
+          status=$?
           set -e
-          if [ "$brew_status" -ne 0 ]; then
-            if ! rg -qi 'Could not symlink bin/openssl|symlink belonging to openssl@1\.1|brew link --overwrite openssl@3' "$RUNNER_TEMP/brew-tools.log"; then
-              cat "$RUNNER_TEMP/brew-tools.log"
-              exit "$brew_status"
-            fi
-            brew unlink openssl@1.1 || true
-            brew link --overwrite openssl@3
-            brew install ldid dpkg xz
+          if [ "$status" -ne 0 ]; then
+            if rg -qi 'Could not symlink bin/openssl|symlink belonging to openssl@1\.1|brew link --overwrite openssl@3' "$RUNNER_TEMP/brew-tools.log"; then
+              brew unlink openssl@1.1 >/dev/null 2>&1 || true
+              brew link --overwrite openssl@3 >/dev/null 2>&1
+              brew install ldid dpkg xz >"$RUNNER_TEMP/brew-retry.log" 2>&1
+            else exit "$status"; fi
           fi
-          command -v ldid; command -v dpkg-deb; command -v xz
-          ldid -h >/dev/null 2>&1 || test "$?" -eq 1
-          dpkg-deb --version >/dev/null; xz --version >/dev/null
+          command -v ldid >/dev/null; command -v dpkg-deb >/dev/null; command -v xz >/dev/null
           mkdir -p "$THEOS/sdks"
+          python3 - <<'PY'
+          import pathlib,plistlib
+          d=plistlib.loads(pathlib.Path('sdk-source/iPhoneOS16.5.sdk/SDKSettings.plist').read_bytes())
+          assert d['Version']=='16.4' and d['CanonicalName']=='iphoneos16.4'
+          PY
           cp -R sdk-source/iPhoneOS16.5.sdk "$THEOS/sdks/iPhoneOS16.4.sdk"
-      - name: Compile and test with private-only logs
-        id: compile
+      - name: Full zero-skip gate and Rootless build (private log)
         run: |
           set -euo pipefail
           mkdir -p private-source/delivery
           LOG="$RUNNER_TEMP/private-build.log"
-          if ! (cd private-source && test "$(git rev-parse HEAD)" = "$SOURCE_SHA" && shasum -a 256 -c manifest.sha256 && GITHUB_WORKSPACE="$GITHUB_WORKSPACE/private-source" GITHUB_SHA="$SOURCE_SHA" bash ci/build.sh) >"$LOG" 2>&1; then
-            echo 'Candidate gate/build failed. Details withheld; private evidence only.'
+          export GITHUB_WORKSPACE="$GITHUB_WORKSPACE/private-source"
+          export GITHUB_SHA="$SOURCE_SHA"
+          export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk"
+          export RASCAL_DIAGNOSTICS_CLANG="$(xcrun --find clang)"
+          if ! (cd private-source && shasum -a 256 -c manifest.sha256 >/dev/null && bash ci/build.sh) >"$LOG" 2>&1; then
+            echo 'Private candidate gate/build failed; detailed output is restricted.'
             exit 1
           fi
-      - name: Preserve preparation or build failure log privately
+      - name: Upload successful candidate artifacts privately
+        if: success()
+        env:
+          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: python3 private-source/ci/private_release.py success "$RUNNER_TEMP/private-build.log"
+      - name: Preserve failure log to unique private prerelease
         if: failure()
         env:
-          WRITE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
-        run: |
-          python3 - <<'PY'
-          import os,json,pathlib,urllib.request,urllib.error
-          h={'Authorization':'Bearer '+os.environ['WRITE_TOKEN'],'Accept':'application/vnd.github+json','Content-Type':'application/json'}
-          base='https://api.github.com/repos/steventaohb/deb'
-          tag='wbl06-voice-candidate-2-v3-failure-'+os.environ['GITHUB_RUN_ID']
-          req=urllib.request.Request(base+'/releases',data=json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL voice candidate 2 failed run '+os.environ['GITHUB_RUN_ID'],'draft':False,'prerelease':True,'body':'Restricted private CI failure evidence; not a release.'}).encode(),headers=h)
-          try:
-              with urllib.request.urlopen(req,timeout=90) as r: release=json.load(r)
-          except urllib.error.HTTPError as e:
-              if e.code==404: raise RuntimeError('release create API 404; investigate repo permissions; do not claim evidence saved')
-              raise
-          for name in ('private-build.log','brew-tools.log'):
-              f=pathlib.Path(os.environ['RUNNER_TEMP'])/name
-              if f.is_file():
-                  url=release['upload_url'].split('{')[0]+'?name='+name
-                  with urllib.request.urlopen(urllib.request.Request(url,data=f.read_bytes(),headers={'Authorization':'Bearer '+os.environ['WRITE_TOKEN'],'Content-Type':'application/octet-stream'}),timeout=120) as r: assert json.load(r)['size']==f.stat().st_size
-          print('Restricted failure evidence saved privately.')
-          PY
-      - name: Deliver only to private candidate prerelease
-        if: always() && steps.compile.outcome != 'skipped'
-        env:
-          WRITE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
-          BUILD_STATUS: ${{ steps.compile.outcome }}
-        run: |
-          python3 - <<'PY'
-          import os,json,pathlib,urllib.request,urllib.parse,hashlib,sys
-          try:
-              root=pathlib.Path(os.environ['GITHUB_WORKSPACE']); d=root/'private-source/delivery'
-              d.mkdir(parents=True,exist_ok=True)
-              def api(path,data=None,method=None):
-                  req=urllib.request.Request('https://api.github.com/repos/steventaohb/deb'+path,headers={'Authorization':'Bearer '+os.environ['WRITE_TOKEN'],'Accept':'application/vnd.github+json','Content-Type':'application/json'},data=json.dumps(data).encode() if data is not None else None,method=method)
-                  try:
-                      with urllib.request.urlopen(req,timeout=90) as r:
-                          raw=r.read();return json.loads(raw) if raw else {}
-                  except urllib.error.HTTPError as e:
-                      if e.code==404 and path.startswith('/releases/tags/'):return None
-                      raise
-              assert api('')['private']
-              assert api('/releases/tags/'+os.environ['CANDIDATE']) is None
-              success=os.environ['BUILD_STATUS']=='success'
-              if success:
-                  p=d/'build-audit.json';a=json.loads(p.read_text());a['workflow_commit']=os.environ['GITHUB_SHA'];a['workflow_repository']='steventaohb/tweaks';a['source_repository']='steventaohb/deb';a['public_run_id']=os.environ['GITHUB_RUN_ID'];a['private_delivery_tag']=os.environ['CANDIDATE'];p.write_text(json.dumps(a,indent=2)+'\n')
-                  (d/'candidate-workflow.yml').write_bytes((root/'workflow-source/.github/workflows/build-private.yml').read_bytes())
-              if not success:
-                  for p in d.iterdir():
-                      if p.is_file() and p.name not in ('private-wrapper.log','macos-zero-skip.log','package-verifier.log'):p.unlink()
-              files=sorted(p for p in d.iterdir() if p.is_file() and p.name!='SHA256SUMS')
-              (d/'SHA256SUMS').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in files))
-              try:
-                  release=api('/releases',{'tag_name':os.environ['CANDIDATE'],'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL 0.6 voice candidate 2 ('+('verified build' if success else 'FAILED gate; logs only')+')','body':'Isolated candidate only. Not a formal release; no device installation or visual acceptance.','draft':False,'prerelease':True},'POST')
-              except urllib.error.HTTPError as e:
-                  print('Private release create HTTP '+str(e.code),file=sys.stderr);raise
-              assert release['prerelease'] and release['target_commitish']==os.environ['SOURCE_SHA']
-              for p in sorted(d.iterdir()):
-                  if not p.is_file():continue
-                  url=release['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(p.name,safe='')
-                  req=urllib.request.Request(url,data=p.read_bytes(),headers={'Authorization':'Bearer '+os.environ['WRITE_TOKEN'],'Content-Type':'application/octet-stream'},method='POST')
-                  with urllib.request.urlopen(req,timeout=180) as r: asset=json.load(r)
-                  assert asset['size']==p.stat().st_size
-              print('Private candidate delivery complete; no public artifacts.')
-          except Exception as exc:
-              print('Private delivery failed ('+type(exc).__name__+'); no source or detailed logs emitted.',file=sys.stderr);sys.exit(1)
-          PY
+          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: python3 private-source/ci/private_release.py failure "$RUNNER_TEMP/private-build.log"
+      - name: Remove private sources and logs
+        if: always()
+        run: rm -rf private-source "$RUNNER_TEMP/private-build.log" "$RUNNER_TEMP/brew-tools.log" "$RUNNER_TEMP/brew-retry.log"
