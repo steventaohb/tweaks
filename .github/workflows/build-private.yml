@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           mkdir -p private-source/delivery
           LOG="$GITHUB_WORKSPACE/private-source/delivery/private-wrapper.log"
-          if ! (cd private-source; test "$(git rev-parse HEAD)" = "$SOURCE_SHA"; shasum -a 256 -c manifest.sha256; GITHUB_WORKSPACE="$GITHUB_WORKSPACE/private-source" GITHUB_SHA="$SOURCE_SHA" bash ci/build.sh) >"$LOG" 2>&1; then
+          if ! (cd private-source && test "$(git rev-parse HEAD)" = "$SOURCE_SHA" && shasum -a 256 -c manifest.sha256 && GITHUB_WORKSPACE="$GITHUB_WORKSPACE/private-source" GITHUB_SHA="$SOURCE_SHA" bash ci/build.sh) >"$LOG" 2>&1; then
             echo 'Candidate gate/build failed. Details withheld; private evidence only.'
             exit 1
           fi
@@ -94,6 +94,9 @@ jobs:
               if success:
                   p=d/'build-audit.json';a=json.loads(p.read_text());a['workflow_commit']=os.environ['GITHUB_SHA'];a['workflow_repository']='steventaohb/tweaks';a['source_repository']='steventaohb/deb';a['public_run_id']=os.environ['GITHUB_RUN_ID'];a['private_delivery_tag']=os.environ['CANDIDATE'];p.write_text(json.dumps(a,indent=2)+'\n')
                   (d/'candidate-workflow.yml').write_bytes((root/'workflow-source/.github/workflows/build-private.yml').read_bytes())
+              if not success:
+                  for p in d.iterdir():
+                      if p.is_file() and p.suffix not in {'.log','.json'}:p.unlink()
               files=sorted(p for p in d.iterdir() if p.is_file() and p.name!='SHA256SUMS')
               (d/'SHA256SUMS').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in files))
               release=api('/releases',{'tag_name':os.environ['CANDIDATE'],'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL 0.6 voice candidate 1 ('+('verified build' if success else 'FAILED gate; logs only')+')','body':'Isolated candidate only. Not a formal release; no device installation or visual acceptance.','draft':False,'prerelease':True},'POST')
