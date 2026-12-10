@@ -1,86 +1,47 @@
-name: Build private tweaks
+name: Build WBL voice candidate (private output)
 on:
   workflow_dispatch:
-    inputs:
-      project:
-        description: Private source project folder
-        type: choice
-        options: [ccvideobg, dynamicisland, rascalgroupactive, SuperModule, wechatuigrabber, alltags, douyinsharingan, wechatmessagegradient, wechatbubbleliquid]
-        default: ccvideobg
-      scheme:
-        description: Package scheme
-        required: true
-        type: choice
-        options: [rootless, roothide, both]
-        default: both
-      output:
-        description: Private release output format
-        type: choice
-        options: [deb, dylib]
-        default: deb
-      release_suffix:
-        description: Optional immutable release suffix; empty is formal WBL release
-        type: string
-        default: ''
-      verify_existing_wmg_release:
-        description: Verify existing WMG formal asset without overwriting it
-        type: boolean
-        default: false
-      source_sha:
-        description: Full 40-character commit SHA from steventaohb/deb
-        required: true
-        type: string
 permissions:
   contents: read
 concurrency:
-  group: private-tweak-build
+  group: wbl-voice-wbl06-voice-1-ee9f26102d
   cancel-in-progress: false
 jobs:
-  build-and-publish:
-    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && (inputs.project != 'wechatbubbleliquid' || (inputs.source_sha == 'c5d325ddb5e36ddd07600029551fcb94643b4593' && inputs.release_suffix == ''))
-    runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'alltags') && 'macos-15-intel' || 'macos-15' }}
+  build:
+    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.ref == 'refs/heads/ci/wbl06-voice-1-ee9f26102d'
+    runs-on: macos-15
     timeout-minutes: 45
     env:
       THEOS: ${{ github.workspace }}/theos-roothide
-      HOMEBREW_NO_AUTO_UPDATE: '1'
-      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+      SOURCE_SHA: fb9a833cf4f3ab6523e258b4baef42cbbc71547c
+      CANDIDATE: wbl06-voice-1-ee9f26102d
     steps:
-      - name: Validate trusted request
+      - name: Validate restricted credentials
         env:
-          VERIFY_EXISTING: ${{ inputs.verify_existing_wmg_release }}
-          SOURCE_SHA: ${{ inputs.source_sha }}
-          PROJECT: ${{ inputs.project }}
-          SCHEME: ${{ inputs.scheme }}
-          OUTPUT: ${{ inputs.output }}
-          RELEASE_SUFFIX: ${{ inputs.release_suffix }}
           READ_TOKEN: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
           WRITE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
         run: |
           python3 - <<'PY'
-          import os,re
-          assert os.environ['PROJECT'] in {'ccvideobg', 'dynamicisland', 'rascalgroupactive', 'SuperModule', 'wechatuigrabber', 'alltags', 'douyinsharingan', 'wechatmessagegradient', 'wechatbubbleliquid'}, 'Unsupported project'
-          assert os.environ['SCHEME'] in {'rootless', 'roothide', 'both'}, 'Unsupported scheme'
-          assert not os.environ['RELEASE_SUFFIX'] or re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}',os.environ['RELEASE_SUFFIX']), 'Invalid candidate suffix'
-          assert os.environ['OUTPUT'] in {'deb','dylib'}
-          assert os.environ['OUTPUT']!='dylib' or (os.environ['PROJECT'] in {'rascalgroupactive','wechatuigrabber','alltags','douyinsharingan'} and (os.environ['SCHEME']=='rootless' or (os.environ['PROJECT']=='wechatuigrabber' and os.environ['SCHEME']=='roothide')))
-          assert os.environ['PROJECT']!='wechatuigrabber' or (os.environ['SCHEME'] in {'rootless','roothide'} and (os.environ['OUTPUT']=='dylib' or (os.environ['OUTPUT']=='deb' and os.environ['SCHEME']=='rootless'))), 'WeChatUIGrabber deb output is rootless only'
-          assert os.environ['PROJECT'] !='SuperModule' or os.environ['OUTPUT']=='deb', 'SuperModule supports deb output only'
-          assert os.environ['PROJECT']!='wechatmessagegradient' or (os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'), 'WeChatMessageGradient supports rootless deb output only'
-          assert os.environ['PROJECT']!='wechatbubbleliquid' or (os.environ['SCHEME']=='rootless' and os.environ['OUTPUT']=='deb'), 'WBL rootless deb only'
-          assert re.fullmatch(r'[0-9a-fA-F]{40}', os.environ['SOURCE_SHA']), 'Use an exact private commit SHA'
-          assert os.environ['VERIFY_EXISTING'] != 'true' or (os.environ['PROJECT']=='wechatmessagegradient' and not os.environ['RELEASE_SUFFIX']), 'Existing-release verification is WMG formal only'
-          assert os.environ['READ_TOKEN'] and os.environ['WRITE_TOKEN'], 'Configure restricted Actions Secrets first'
+          import os
+          assert os.environ['READ_TOKEN'] and os.environ['WRITE_TOKEN'], 'Restricted build secrets required'
           PY
-      - name: Checkout private source without persistent credentials
+      - name: Checkout exact private candidate
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: steventaohb/deb
-          ref: ${{ inputs.source_sha }}
+          ref: fb9a833cf4f3ab6523e258b4baef42cbbc71547c
           token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
           path: private-source
           persist-credentials: false
           fetch-depth: 1
-      - name: Checkout pinned toolchain
+      - name: Checkout pinned public workflow
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: workflow-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Checkout pinned Theos
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: roothide/theos
@@ -96,356 +57,54 @@ jobs:
           path: sdk-source
           sparse-checkout: iPhoneOS16.5.sdk
           persist-credentials: false
-      - name: Prepare Xcode and dependencies
-        shell: bash
+      - name: Prepare pinned Apple tools
         run: |
           set -euo pipefail
           sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
           brew install ldid dpkg xz
           mkdir -p "$THEOS/sdks"
-          cp -R sdk-source/iPhoneOS16.5.sdk "$THEOS/sdks/"
           cp -R sdk-source/iPhoneOS16.5.sdk "$THEOS/sdks/iPhoneOS16.4.sdk"
-      - name: Compile selected scheme with private logs
-        id: build
-        shell: bash
-        env:
-          VERIFY_EXISTING: ${{ inputs.verify_existing_wmg_release }}
-          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
-          SOURCE_SHA: ${{ inputs.source_sha }}
-          PROJECT: ${{ inputs.project }}
-          SCHEME: ${{ inputs.scheme }}
-          OUTPUT: ${{ inputs.output }}
-          RELEASE_SUFFIX: ${{ inputs.release_suffix }}
+      - name: Compile and test with private-only logs
+        id: compile
         run: |
           set -euo pipefail
-          cd "private-source/$PROJECT"
-          case "$SCHEME" in
-            rootless) set -- rootless ;;
-            roothide) set -- roothide ;;
-            both) set -- rootless roothide ;;
-            *) echo 'Unsupported scheme'; exit 1 ;;
-          esac
-          # Never stream compiler errors/source snippets to this public run.
-          LOG="$RUNNER_TEMP/private-build.log"
-          if [ "$PROJECT" = wechatmessagegradient ]; then
-            export ADDITIONAL_CFLAGS='-Werror'
-            export THEOS_VERBOSE=1
-          fi
-          if ! ( \
-              { [ ! -f tests/test_source.py ] || python3 tests/test_source.py; } && \
-              { if [ "$PROJECT" = wechatmessagegradient ]; then
-                  VERSION=$(python3 -c 'from pathlib import Path; print(dict(line.split(":",1) for line in Path("control").read_text().splitlines() if ":" in line)["Version"].strip())') &&
-                  { for ARCH in arm64 arm64e; do
-                      xcrun clang -target "$ARCH-apple-ios15.0" -isysroot "$THEOS/sdks/iPhoneOS16.5.sdk" -fobjc-arc -fblocks -fsyntax-only -Wall -Wextra -Werror -I./Headers -I./Sources -DRASCAL_WECHATMESSAGEGRADIENT_VERSION=\"$VERSION\" Sources/RascalWeChatMessageGradientNativeEntry.m Sources/RascalWeChatMessageGradientTraySupport.m Sources/RascalWeChatMessageGradientDiagnosticExport.m || exit 1;
-                    done; } &&
-                  echo 'PASS: arm64/arm64e production entry SDK compile -Wall -Wextra -Werror' &&
-                  python3 tests/test_entry_runtime.py &&
-                  xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -framework Foundation tests/provider_origin_fixture.m -o "$RUNNER_TEMP/provider-origin-fixture" &&
-                  "$RUNNER_TEMP/provider-origin-fixture" &&
-                  xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -Itests/stubs -framework Foundation -framework CoreGraphics tests/diagnostic_export_fixture.m -o "$RUNNER_TEMP/export-fixture" &&
-                  "$RUNNER_TEMP/export-fixture";
-                fi; } && \
-              { [ "$PROJECT" != alltags ] || bash tests/run.sh; } && \
-              { [ ! -f scripts/test_review.py ] || python3 scripts/test_review.py; } && \
-              { [ ! -f scripts/check_release.py ] || python3 scripts/check_release.py; } && \
-              { [ ! -f scripts/test_module_behavior.py ] || python3 scripts/test_module_behavior.py; } && \
-              { [ ! -f scripts/embed_resources.py ] || python3 scripts/embed_resources.py --check; } && \
-              { if [ "$OUTPUT" = dylib ]; then
-                  case "$PROJECT" in
-                    alltags) TWEAK_BINARY=RascalAllTags; OUTPUT_BINARY="AllTags_$(python3 -c 'from pathlib import Path; print(dict(line.split(":",1) for line in Path("control").read_text().splitlines() if ":" in line)["Version"].strip())')" ;;
-                    rascalgroupactive) TWEAK_BINARY=RascalRascalGroupActive; OUTPUT_BINARY=RascalGroupActive ;;
-                    wechatuigrabber) TWEAK_BINARY=WeChatUIGrabber; OUTPUT_BINARY="WeChatUIGrabber_$(python3 -c 'from pathlib import Path; print(dict(line.split(":",1) for line in Path("control").read_text().splitlines() if ":" in line)["Version"].strip())')" ;;
-                    douyinsharingan) TWEAK_BINARY=RascalDouyinSharingan; OUTPUT_BINARY="RascalDouyinSharingan_$(python3 -c 'from pathlib import Path; print(dict(line.split(":",1) for line in Path("control").read_text().splitlines() if ":" in line)["Version"].strip())')" ;;
-                    *) exit 1 ;;
-                  esac &&
-                  { if [ "$PROJECT" = wechatuigrabber ]; then
-                      make clean all THEOS_PACKAGE_SCHEME="$SCHEME" FINALPACKAGE=1;
-                    else make clean all THEOS_PACKAGE_SCHEME=rootless; fi; } &&
-                  mkdir -p standalone &&
-                  cp ".theos/obj/$TWEAK_BINARY.dylib" "standalone/$OUTPUT_BINARY.dylib"
-                else sh build.sh "$@"; fi; } ) >"$LOG" 2>&1; then
-            echo 'Build failed. Source/compiler output withheld from public logs.'
+          mkdir -p private-source/delivery
+          LOG="$GITHUB_WORKSPACE/private-source/delivery/private-wrapper.log"
+          if ! (cd private-source; test "$(git rev-parse HEAD)" = "$SOURCE_SHA"; shasum -a 256 -c manifest.sha256; GITHUB_WORKSPACE="$GITHUB_WORKSPACE/private-source" GITHUB_SHA="$SOURCE_SHA" bash ci/build.sh) >"$LOG" 2>&1; then
+            echo 'Candidate gate/build failed. Details withheld; private evidence only.'
             exit 1
           fi
-          if [ "$PROJECT" = wechatmessagegradient ]; then
-            if ! python3 - >>"$LOG" 2>&1 <<'PY'
-          import os,json,pathlib,urllib.request,hashlib,subprocess
-          root=pathlib.Path('.')
-          if os.environ.get('VERIFY_EXISTING')=='true':
-              h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'wmg-release-verifier'}
-              base='https://api.github.com/repos/steventaohb/deb'
-              def request(url,accept=None):
-                  return urllib.request.urlopen(urllib.request.Request(url,headers={**h,**({'Accept':accept} if accept else {})}),timeout=90)
-              version=dict(line.split(':',1) for line in (root/'control').read_text().splitlines() if ':' in line)['Version'].strip()
-              release=json.load(request(base+'/releases/tags/wechatmessagegradient-v'+version))
-              assert not release['draft'] and not release['prerelease'] and release['target_commitish']==os.environ['SOURCE_SHA']
-              assets=[x for x in release['assets'] if x['name'].endswith('.deb')];asset,=assets
-              data=request(asset['url'],'application/octet-stream').read()
-              assert 'sha256:'+hashlib.sha256(data).hexdigest()==asset['digest']
-              for f in (root/'packages').glob('*.deb'): f.unlink()
-              (root/'packages'/asset['name']).write_bytes(data)
-              print('VERIFYING EXISTING IMMUTABLE RELEASE ASSET',asset['name'],asset['digest'])
-          subprocess.run(['python3','tests/verify_entry_package.py'],check=True)
-          version=dict(line.split(':',1) for line in (root/'control').read_text().splitlines() if ':' in line)['Version'].strip()
-          out=root/'entry-delivery';out.mkdir(exist_ok=True)
-          with (out/('WeChatMessageGradient-'+version+'-source.zip')).open('wb') as f:
-              subprocess.run(['git','-C','..','archive','--format=zip','HEAD','wechatmessagegradient'],stdout=f,check=True)
-          PY
-            then
-              echo 'WMG package verification failed; details withheld.'; exit 1
-            fi
-          fi
-          if ! python3 - >>"$LOG" 2>&1 <<'PY'
-          from pathlib import Path
-          import os,re,subprocess
-          fields=dict(line.split(':',1) for line in Path('control').read_text().splitlines() if ':' in line)
-          version=fields['Version'].strip()
-          assert re.fullmatch(r'(?:0\.[1-9]|[1-9][0-9]*\.[0-9])(?:\.[0-9]+)?',version)
-          expected={
-              'rootless': {'iphoneos-arm64'},
-              'roothide': {'iphoneos-arm64e'},
-              'both': {'iphoneos-arm64','iphoneos-arm64e'},
-          }[os.environ['SCHEME']]
-          if os.environ['OUTPUT']=='dylib':
-              filename={'alltags':f'AllTags_{version}.dylib','rascalgroupactive':'RascalGroupActive.dylib','wechatuigrabber':f'WeChatUIGrabber_{version}.dylib','douyinsharingan':f'RascalDouyinSharingan_{version}.dylib'}[os.environ['PROJECT']]
-              binary=Path('standalone')/filename
-              assert binary.is_file() and binary.stat().st_size>0
-              if os.environ['PROJECT']=='douyinsharingan':
-                  archs=set(subprocess.check_output(['lipo','-archs',str(binary)],text=True).split())
-                  assert archs=={'arm64','arm64e'}, 'Both required architectures must be present'
-                  strings=subprocess.check_output(['strings',str(binary)],text=True)
-                  for needle in ('RascalDouyinSharinganPanel','AWEMusicCoverButton',
-                                 'rascal_douyinsharingan_attachToWindow','generalPasteboard',
-                                 'material.png'):
-                      assert needle in strings, needle
-                  # The card's own labels are UTF-8 literals inside the binary; the clipboard text
-                  # is assembled from them at runtime, so check the real strings.
-                  blob=binary.read_bytes()
-                  for needle in ('抖音轮盘','旋转','复制诊断','material.png','Copyright'):
-                      assert (needle.encode('utf-8') in blob or needle.encode('utf-16-le') in blob), needle
-                  # The panel lives in the binary; no PreferenceLoader bundle may be produced.
-                  assert not list(Path('standalone').glob('*.bundle'))
-                  assert not list(Path('.theos/obj').glob('*.bundle'))
-              if os.environ['PROJECT']=='wechatuigrabber':
-                  archs=set(subprocess.check_output(['lipo','-archs',str(binary)],text=True).split())
-                  assert archs=={'arm64','arm64e'}
-                  strings=subprocess.check_output(['strings',str(binary)],text=True)
-                  assert 'WeChatUIGrabber' in strings
-                  assert 'rascal_wechatuigrabber' in strings
-                  filters=list(Path('.').glob('*.plist'))
-                  if filters:
-                      import plistlib
-                      assert filters==[Path('WeChatUIGrabber.plist')]
-                      assert plistlib.loads(filters[0].read_bytes())['Filter']=={'Bundles':['com.tencent.xin'],'Executables':['WeChat']}
-              if os.environ['PROJECT']=='alltags':
-                  assert set(subprocess.check_output(['lipo','-archs',str(binary)],text=True).split())=={'arm64','arm64e'}
-                  icon=Path('layout/Library/MobileSubstrate/DynamicLibraries/RascalAllTagsResources.bundle/project-icon.png').read_bytes()
-                  assert icon in binary.read_bytes()
-                  assert 'RascalAllTagsHomeController' in subprocess.check_output(['strings',str(binary)],text=True)
-              with open(os.environ['GITHUB_OUTPUT'],'a') as f: f.write('version='+version+'\n')
-              raise SystemExit(0)
-          packages=list(Path('packages').glob('*.deb'))
-          assert len(packages)==len(expected), 'Unexpected deb count for selected scheme'
-          archs={subprocess.check_output(['dpkg-deb','-f',str(p),'Architecture'],text=True).strip() for p in packages}
-          assert archs==expected, 'Unexpected deb architectures for selected scheme'
-          for p in packages:
-              assert subprocess.check_output(['dpkg-deb','-f',str(p),'Version'],text=True).strip()==version
-              if os.environ['PROJECT']=='wechatbubbleliquid':
-                  subprocess.run(['python3','tests/verify_package.py',str(p)],check=True)
-              if os.environ['PROJECT']=='SuperModule':
-                  import tempfile
-                  assert subprocess.check_output(['dpkg-deb','-f',str(p),'Package'],text=True).strip()=='com.rascal.supermodule'
-                  with tempfile.TemporaryDirectory(prefix='supermodule-roothide-check-') as extracted:
-                      subprocess.run(['dpkg-deb','-x',str(p),extracted],check=True)
-                      root=Path(extracted)
-                      bundles=list(root.rglob('RascalCCFusion*.bundle/Info.plist'))
-                      assert len(bundles)==8, f'Expected 8 bundles, found {len(bundles)}'
-                      for bundle_info in bundles:
-                          assert bundle_info.is_file()
-                      prefs=list(root.rglob('RascalCCFusionPrefs.bundle/Info.plist'))
-                      entries=list(root.rglob('RascalCCFusionPrefs.plist'))
-                      assert len(prefs)==1 and len(entries)==1, 'Roothide PreferenceBundle/Loader entry missing'
-              if os.environ['PROJECT']=='alltags':
-                  import tempfile,plistlib
-                  assert fields['Package'].strip()=='com.rascal.alltags'
-                  assert subprocess.check_output(['dpkg-deb','-f',str(p),'Author'],text=True).strip()=='rascal'
-                  with tempfile.TemporaryDirectory(prefix='alltags-package-check-') as extracted:
-                      subprocess.run(['dpkg-deb','-x',str(p),extracted],check=True)
-                      binaries=list(Path(extracted).rglob('RascalAllTags.dylib'))
-                      assert len(binaries)==1
-                      binary=binaries[0]
-                      assert set(subprocess.check_output(['lipo','-archs',str(binary)],text=True).split())=={'arm64','arm64e'}
-                      assert plistlib.loads(binary.with_suffix('.plist').read_bytes())['Filter']=={'Bundles':['com.tencent.xin']}
-                      resources=binary.parent/'RascalAllTagsResources.bundle'
-                      info=plistlib.loads((resources/'Info.plist').read_bytes())
-                      assert info['CFBundleShortVersionString']==version
-                      assert info['CFBundleIdentifier']=='com.rascal.alltags.resources'
-                      assert (resources/'project-icon.png').is_file()
-                      deps=subprocess.check_output(['otool','-L',str(binary)],text=True)
-                      assert 'Preferences.framework' not in deps
-                      strings=subprocess.check_output(['strings',str(binary)],text=True)
-                      assert 'RascalAllTagsHomeController' in strings
-                      assert 'RascalAllTagsProfileButton' in strings
-              if os.environ['PROJECT']=='wechatuigrabber':
-                  control=subprocess.check_output(['dpkg-deb','-f',str(p)],text=True)
-                  assert 'mobilesubstrate' in control, 'Tweak dependency is missing'
-                  assert subprocess.check_output(['dpkg-deb','-f',str(p),'Architecture'],text=True).strip()=='iphoneos-arm64'
-                  members=subprocess.check_output(['dpkg-deb','-c',str(p)],text=True)
-                  assert 'var/jb/Library/MobileSubstrate/DynamicLibraries/WeChatUIGrabber.dylib' in members
-                  import tempfile
-                  with tempfile.TemporaryDirectory(prefix='wcg-package-check-') as extracted:
-                      subprocess.run(['dpkg-deb','-x',str(p),extracted],check=True)
-                      binary=Path(extracted)/'var/jb/Library/MobileSubstrate/DynamicLibraries/WeChatUIGrabber.dylib'
-                      archs=set(subprocess.check_output(['lipo','-archs',str(binary)],text=True).split())
-                      assert archs=={'arm64','arm64e'}, 'Both required slices must be present in the Rootless deb'
-                      strings=subprocess.check_output(['strings',str(binary)],text=True)
-                      assert 'rascal_wechatuigrabber' in strings
-                      import plistlib
-                      injection=plistlib.loads(binary.with_suffix('.plist').read_bytes())
-                      assert injection['Filter']=={'Bundles':['com.tencent.xin'],'Executables':['WeChat']}
-          with open(os.environ['GITHUB_OUTPUT'],'a') as f: f.write('version='+version+'\n')
-          PY
-          then
-            echo 'Package validation failed. Details withheld from public logs.'
-            exit 1
-          fi
-      - name: Publish debs only to private Release
+      - name: Deliver only to private candidate prerelease
+        if: always() && steps.compile.outcome != 'skipped'
         env:
-          VERIFY_EXISTING: ${{ inputs.verify_existing_wmg_release }}
-          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
-          PROJECT: ${{ inputs.project }}
-          SCHEME: ${{ inputs.scheme }}
-          OUTPUT: ${{ inputs.output }}
-          RELEASE_SUFFIX: ${{ inputs.release_suffix }}
-          SOURCE_SHA: ${{ inputs.source_sha }}
-          VERSION: ${{ steps.build.outputs.version }}
+          WRITE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          BUILD_STATUS: ${{ steps.compile.outcome }}
         run: |
           python3 - <<'PY'
-          import os,json,pathlib,urllib.request,urllib.error,urllib.parse
-          base='https://api.github.com/repos/steventaohb/deb'
-          headers={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'User-Agent':'rascal-private-build','Accept':'application/vnd.github+json'}
-          def request(url,data=None,content_type='application/json'):
-              h=dict(headers)
-              if data is not None:h['Content-Type']=content_type
-              with urllib.request.urlopen(urllib.request.Request(url,data=data,headers=h),timeout=90) as r:return json.load(r)
-          project=os.environ['PROJECT'];version=os.environ['VERSION'];kind=os.environ['OUTPUT'];tag=project+('-dylib' if kind=='dylib' else '')+'-v'+version
-          suffix=os.environ['RELEASE_SUFFIX']
-          if suffix: tag+='-'+suffix
-          scheme=os.environ['SCHEME']
-          label,expected_count={'rootless':('Rootless',1),'roothide':('Roothide',1),'both':('Rootless and Roothide',2)}[scheme]
-          release_body=f'{label}; {expected_count} deb package(s); author rascal.'
-          root=pathlib.Path('private-source')
-          packages=sorted((root/project/('standalone' if kind=='dylib' else 'packages')).glob('*.dylib' if kind=='dylib' else '*.deb'))
-          if kind=='dylib': release_body=label+' standalone dylib diagnostic candidate; author rascal.'
-          if suffix: release_body+=' Candidate: '+suffix+'.'
-          if project=='wechatbubbleliquid': release_body+=' Evidence: source zip, extracted dylib, runtime results, SHA256SUMS, test summary, private log.'
-          assert len(packages)==expected_count, 'Unexpected deb count for selected scheme'
-          import subprocess
-          sha=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
-          try:release=request(base+'/releases/tags/'+tag)
-          except urllib.error.HTTPError as e:
-              if e.code!=404:raise RuntimeError('Private Release access failed') from None
-              release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':sha,'name':project+' v'+version,'body':release_body,'draft':False,'prerelease': not (project in {'wechatbubbleliquid','wechatmessagegradient'} and not suffix)}).encode())
-          # Do not overwrite existing releases silently; bump the source version.
-          verifying=os.environ.get('VERIFY_EXISTING')=='true'
-          if verifying:
-              assert project=='wechatmessagegradient' and not suffix and release['target_commitish']==sha and not release['draft'] and not release['prerelease']
-              packages=[]
-          else:
-              assert not release['assets'], 'Release already contains assets; bump version or inspect private Release'
-          assert release.get('body')==release_body, 'Release description differs; bump version or inspect private Release'
-          if project=='wechatmessagegradient':
-              packages += sorted((root/project/'entry-delivery').glob('*'))
-              packages += [root/project/'tests/entry-runtime-results.json',pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log']
-          if project=='wechatbubbleliquid':
-              import hashlib,subprocess
-              work=root/project; evidence=work/'candidate-evidence'; evidence.mkdir(exist_ok=True)
-              debs=sorted((work/'packages').glob('*.deb')); assert len(debs)==1
-              z=evidence/'WBL-0.6-source.zip'
-              with z.open('wb') as f: subprocess.run(['git','-C',str(root),'archive','--format=zip','HEAD',project],stdout=f,check=True)
-              extracted=pathlib.Path(os.environ['RUNNER_TEMP'])/'wbl-verified'; subprocess.run(['dpkg-deb','-x',str(debs[0]),str(extracted)],check=True)
-              dylibs=list(extracted.rglob('RascalWeChatBubbleLiquid.dylib')); assert len(dylibs)==1
-              import shutil
-              dylib=evidence/'RascalWeChatBubbleLiquid.dylib'; shutil.copy2(dylibs[0],dylib)
-              runtime=work/'tests/entry-runtime-results.json'; assert runtime.is_file()
-              report=json.loads(runtime.read_text()); assert report['external_image'].startswith('true dlopen') and report['device_tested'] is False and report['results'] and all(x['status']=='passed' for x in report['results'])
-              summary=evidence/'test-summary.txt'; summary.write_text('WBL 0.6 Rootless full test summary\nsource_sha='+os.environ['SOURCE_SHA']+'\nmacOS full zero-skip gate: PASS\n0.5 entry runtime scenarios: '+str(len(report['results']))+' PASS\nproduction source compiled arm64/arm64e with -Werror: PASS\nRootless Theos deb + package verifier: PASS\ndevice_tested=false\nvisual_acceptance=not performed\n')
-              log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'; assert log.is_file()
-              assets=debs+[z,dylib,runtime,summary,log]
-              sums=evidence/'SHA256SUMS'; sums.write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in assets))
-              packages=assets+[sums]
-          existing={a['name'] for a in release['assets']}
-          assert not (existing & {p.name for p in packages}), 'Evidence already exists; do not overwrite'
-          for p in packages:
-              url=release['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(p.name)
-              uploaded=request(url,p.read_bytes(),'application/octet-stream')
-              assert uploaded['size']==p.stat().st_size
-          print(f'{expected_count} deb package(s) ({label}) published to the private repository; no public artifacts created.')
-          PY
-      - name: Save failure log privately
-        if: failure() && inputs.project != 'wechatbubbleliquid' && inputs.project != 'wechatmessagegradient'
-        env:
-          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
-        run: |
-          python3 - <<'PY'
-          import os,json,base64,urllib.request,urllib.error,pathlib
-          log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
-          if not log.exists(): raise SystemExit(0)
-          text='\n'.join(log.read_text(errors='replace').splitlines()[-160:])
-          base='https://api.github.com/repos/steventaohb/deb/contents/build-logs/last-failure.log'
-          h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'User-Agent':'rascal-private-build','Accept':'application/vnd.github+json','Content-Type':'application/json'}
-          sha=None
+          import os,json,pathlib,urllib.request,urllib.parse,hashlib,sys
           try:
-              with urllib.request.urlopen(urllib.request.Request(base,headers=h),timeout=60) as r: sha=json.load(r)['sha']
-          except urllib.error.HTTPError as e:
-              if e.code!=404: raise
-          body={'message':'ci: temporary failure log','content':base64.b64encode(text.encode()).decode(),'branch':'main'}
-          if sha: body['sha']=sha
-          req=urllib.request.Request(base,data=json.dumps(body).encode(),method='PUT',headers=h)
-          urllib.request.urlopen(req,timeout=60).read()
-          print('Failure log saved privately for owner review.')
+              root=pathlib.Path(os.environ['GITHUB_WORKSPACE']); d=root/'private-source/delivery'
+              d.mkdir(parents=True,exist_ok=True)
+              def api(path,data=None,method=None):
+                  req=urllib.request.Request('https://api.github.com/repos/steventaohb/deb'+path,headers={'Authorization':'Bearer '+os.environ['WRITE_TOKEN'],'Accept':'application/vnd.github+json','Content-Type':'application/json'},data=json.dumps(data).encode() if data is not None else None,method=method)
+                  with urllib.request.urlopen(req,timeout=90) as r:
+                      raw=r.read();return json.loads(raw) if raw else {}
+              assert api('')['private']
+              success=os.environ['BUILD_STATUS']=='success'
+              if success:
+                  p=d/'build-audit.json';a=json.loads(p.read_text());a['workflow_commit']=os.environ['GITHUB_SHA'];a['workflow_repository']='steventaohb/tweaks';a['source_repository']='steventaohb/deb';a['public_run_id']=os.environ['GITHUB_RUN_ID'];a['private_delivery_tag']=os.environ['CANDIDATE'];p.write_text(json.dumps(a,indent=2)+'\n')
+                  (d/'candidate-workflow.yml').write_bytes((root/'workflow-source/.github/workflows/build-private.yml').read_bytes())
+              files=sorted(p for p in d.iterdir() if p.is_file() and p.name!='SHA256SUMS')
+              (d/'SHA256SUMS').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in files))
+              release=api('/releases',{'tag_name':os.environ['CANDIDATE'],'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL 0.6 voice candidate 1 ('+('verified build' if success else 'FAILED gate; logs only')+')','body':'Isolated candidate only. Not a formal release; no device installation or visual acceptance.','draft':False,'prerelease':True},'POST')
+              assert release['prerelease'] and release['target_commitish']==os.environ['SOURCE_SHA']
+              for p in sorted(d.iterdir()):
+                  if not p.is_file():continue
+                  url=release['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(p.name,safe='')
+                  req=urllib.request.Request(url,data=p.read_bytes(),headers={'Authorization':'Bearer '+os.environ['WRITE_TOKEN'],'Content-Type':'application/octet-stream'},method='POST')
+                  with urllib.request.urlopen(req,timeout=180) as r: asset=json.load(r)
+                  assert asset['size']==p.stat().st_size
+              print('Private candidate delivery complete; no public artifacts.')
+          except Exception:
+              print('Private delivery failed; no source or detailed logs emitted.',file=sys.stderr);sys.exit(1)
           PY
-      - name: Save WMG failure log privately without source mutation
-        if: failure() && inputs.project == 'wechatmessagegradient'
-        env:
-          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
-          SOURCE_SHA: ${{ inputs.source_sha }}
-        run: |
-          python3 - <<'PY'
-          import os,json,pathlib,urllib.request
-          log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
-          if not log.exists(): raise SystemExit(0)
-          h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'wmg-private-failure'}
-          def request(url,data,kind='application/json'):
-              return json.load(urllib.request.urlopen(urllib.request.Request(url,data=data,headers={**h,'Content-Type':kind}),timeout=90))
-          r=request('https://api.github.com/repos/steventaohb/deb/releases',json.dumps({'tag_name':'wmg-ci-failure-'+os.environ['GITHUB_RUN_ID'],'target_commitish':os.environ['SOURCE_SHA'],'name':'WMG verification failure','draft':False,'prerelease':True}).encode())
-          request(r['upload_url'].split('{')[0]+'?name=private-build.log',log.read_bytes(),'application/octet-stream')
-          PY
-      - name: Save WBL failure log to private Release
-        if: failure() && inputs.project == 'wechatbubbleliquid'
-        env:
-          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
-          SOURCE_SHA: ${{ inputs.source_sha }}
-        run: |
-          python3 - <<'PY'
-          import os,json,base64,urllib.request,urllib.error,pathlib
-          log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
-          if not log.exists(): raise SystemExit(0)
-          text='\n'.join(log.read_text(errors='replace').splitlines()[-160:])
-          base='https://api.github.com/repos/steventaohb/deb'
-          h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'User-Agent':'wbl-private-build','Accept':'application/vnd.github+json'}
-          def request(url,data=None,kind='application/json'):
-              headers=dict(h)
-              if data is not None: headers['Content-Type']=kind
-              with urllib.request.urlopen(urllib.request.Request(url,headers=headers,data=data),timeout=90) as r:return json.load(r)
-          tag='wbl-ci-failure-'+os.environ['GITHUB_RUN_ID']
-          release=request(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL candidate build failure','draft':False,'prerelease': True}).encode())
-          request(release['upload_url'].split('{')[0]+'?name=private-build.log',text.encode(),'application/octet-stream')
-          print('Failure log saved privately for owner review.')
-          PY
-      - name: Remove temporary source, packages and compiler log
-        if: always()
-        run: |
-          rm -rf "$GITHUB_WORKSPACE/private-source"
-          rm -f "$RUNNER_TEMP/private-build.log"
-          rm -rf "$RUNNER_TEMP/wbl-verified"
