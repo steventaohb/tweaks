@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-publish:
-    if: inputs.project == 'wechatbubbleliquid' && inputs.source_sha == '6d68439231acf219588091d1f0b6f898dbaa9163' && inputs.release_suffix == 'ci-entry-6d684392' && github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true'
+    if: inputs.project == 'wechatbubbleliquid' && inputs.source_sha == 'ad61857842ee74a060861374766e6a735938f9ca' && inputs.release_suffix == 'wmg-entry-ad618578' && github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true'
     runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'alltags') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     env:
@@ -353,6 +353,8 @@ jobs:
           assert release.get('body')==release_body, 'Release description differs; bump version or inspect private Release'
           if project=='wechatmessagegradient':
               packages += sorted((root/project/'entry-delivery').glob('*'))
+              packages += [root/project/'tests/entry-runtime-results.json',pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log']
+          if project=='wechatbubbleliquid' and suffix=='wmg-entry-ad618578':
               packages += [root/project/'tests/entry-runtime-results.json',pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log']
           existing={a['name'] for a in release['assets']}
           assert not (existing & {p.name for p in packages}), 'Evidence already exists; do not overwrite'
