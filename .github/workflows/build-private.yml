@@ -52,20 +52,24 @@ jobs:
           path: sdk-source
           sparse-checkout: iPhoneOS16.5.sdk
           persist-credentials: false
+      - name: Initialize restricted diagnostic log
+        run: : > "$RUNNER_TEMP/private-build.log"
       - name: Prepare Apple toolchain without public details
         shell: bash
         run: |
           set -euo pipefail
-          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer >>"$RUNNER_TEMP/private-build.log" 2>&1
           set +e
           brew install ldid dpkg xz >"$RUNNER_TEMP/brew-tools.log" 2>&1
           status=$?
           set -e
           if [ "$status" -ne 0 ]; then
-            if rg -qi 'Could not symlink bin/openssl|symlink belonging to openssl@1\.1|brew link --overwrite openssl@3' "$RUNNER_TEMP/brew-tools.log"; then
+            cat "$RUNNER_TEMP/brew-tools.log" >>"$RUNNER_TEMP/private-build.log"
+            if python3 -c 'import re,sys;sys.exit(0 if re.search(r"Could not symlink bin/openssl|symlink belonging to openssl@1\\.1|brew link --overwrite openssl@3",open(sys.argv[1]).read(),re.I) else 1)' "$RUNNER_TEMP/brew-tools.log"; then
               brew unlink openssl@1.1 >/dev/null 2>&1 || true
               brew link --overwrite openssl@3 >/dev/null 2>&1
               brew install ldid dpkg xz >"$RUNNER_TEMP/brew-retry.log" 2>&1
+              cat "$RUNNER_TEMP/brew-retry.log" >>"$RUNNER_TEMP/private-build.log"
             else exit "$status"; fi
           fi
           command -v ldid >/dev/null; command -v dpkg-deb >/dev/null; command -v xz >/dev/null
@@ -85,7 +89,7 @@ jobs:
           export GITHUB_SHA="$SOURCE_SHA"
           export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk"
           export RASCAL_DIAGNOSTICS_CLANG="$(xcrun --find clang)"
-          if ! (cd private-source && shasum -a 256 -c manifest.sha256 >/dev/null && bash ci/build.sh) >"$LOG" 2>&1; then
+          if ! (cd private-source && shasum -a 256 -c manifest.sha256 >/dev/null && bash ci/build.sh) >>"$LOG" 2>&1; then
             echo 'Private candidate gate/build failed; detailed output is restricted.'
             exit 1
           fi
