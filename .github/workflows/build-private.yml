@@ -109,6 +109,6 @@ jobs:
                   with urllib.request.urlopen(req,timeout=180) as r: asset=json.load(r)
                   assert asset['size']==p.stat().st_size
               print('Private candidate delivery complete; no public artifacts.')
-          except Exception:
-              print('Private delivery failed; no source or detailed logs emitted.',file=sys.stderr);sys.exit(1)
+          except Exception as exc:
+              print('Private delivery failed ('+type(exc).__name__+'); no source or detailed logs emitted.',file=sys.stderr);sys.exit(1)
           PY
