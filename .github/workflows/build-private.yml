@@ -8,13 +8,13 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.ref == 'refs/heads/ci/wbl06-voice-candidate-2-repair1'
+    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.ref == 'refs/heads/ci/wbl06-voice-candidate-2-v3'
     runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       THEOS: ${{ github.workspace }}/theos-roothide
-      SOURCE_SHA: c430b2bd8b94f1067a36bc3fa576f1b967c68c6a
-      CANDIDATE: wbl06-voice-candidate-2-repair1
+      SOURCE_SHA: 024a7a493879df9200ce10de9dc3d51b38cf674a
+      CANDIDATE: wbl06-voice-candidate-2-v3-run2
     steps:
       - name: Validate restricted credentials
         env:
@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: steventaohb/deb
-          ref: c430b2bd8b94f1067a36bc3fa576f1b967c68c6a
+          ref: 024a7a493879df9200ce10de9dc3d51b38cf674a
           token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
           path: private-source
           persist-credentials: false
@@ -61,8 +61,22 @@ jobs:
         run: |
           set -euo pipefail
           sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
-          brew unlink openssl@1.1 || true
-          brew install ldid dpkg xz
+          set +e
+          brew install ldid dpkg xz >"$RUNNER_TEMP/brew-tools.log" 2>&1
+          brew_status=$?
+          set -e
+          if [ "$brew_status" -ne 0 ]; then
+            if ! rg -qi 'Could not symlink bin/openssl|symlink belonging to openssl@1\.1|brew link --overwrite openssl@3' "$RUNNER_TEMP/brew-tools.log"; then
+              cat "$RUNNER_TEMP/brew-tools.log"
+              exit "$brew_status"
+            fi
+            brew unlink openssl@1.1 || true
+            brew link --overwrite openssl@3
+            brew install ldid dpkg xz
+          fi
+          command -v ldid; command -v dpkg-deb; command -v xz
+          ldid -h >/dev/null 2>&1 || test "$?" -eq 1
+          dpkg-deb --version >/dev/null; xz --version >/dev/null
           mkdir -p "$THEOS/sdks"
           cp -R sdk-source/iPhoneOS16.5.sdk "$THEOS/sdks/iPhoneOS16.4.sdk"
       - name: Compile and test with private-only logs
@@ -70,11 +84,34 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p private-source/delivery
-          LOG="$GITHUB_WORKSPACE/private-source/delivery/private-wrapper.log"
+          LOG="$RUNNER_TEMP/private-build.log"
           if ! (cd private-source && test "$(git rev-parse HEAD)" = "$SOURCE_SHA" && shasum -a 256 -c manifest.sha256 && GITHUB_WORKSPACE="$GITHUB_WORKSPACE/private-source" GITHUB_SHA="$SOURCE_SHA" bash ci/build.sh) >"$LOG" 2>&1; then
             echo 'Candidate gate/build failed. Details withheld; private evidence only.'
             exit 1
           fi
+      - name: Preserve preparation or build failure log privately
+        if: failure()
+        env:
+          WRITE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os,json,pathlib,urllib.request,urllib.error
+          h={'Authorization':'Bearer '+os.environ['WRITE_TOKEN'],'Accept':'application/vnd.github+json','Content-Type':'application/json'}
+          base='https://api.github.com/repos/steventaohb/deb'
+          tag='wbl06-voice-candidate-2-v3-failure-'+os.environ['GITHUB_RUN_ID']
+          req=urllib.request.Request(base+'/releases',data=json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL voice candidate 2 failed run '+os.environ['GITHUB_RUN_ID'],'draft':False,'prerelease':True,'body':'Restricted private CI failure evidence; not a release.'}).encode(),headers=h)
+          try:
+              with urllib.request.urlopen(req,timeout=90) as r: release=json.load(r)
+          except urllib.error.HTTPError as e:
+              if e.code==404: raise RuntimeError('release create API 404; investigate repo permissions; do not claim evidence saved')
+              raise
+          for name in ('private-build.log','brew-tools.log'):
+              f=pathlib.Path(os.environ['RUNNER_TEMP'])/name
+              if f.is_file():
+                  url=release['upload_url'].split('{')[0]+'?name='+name
+                  with urllib.request.urlopen(urllib.request.Request(url,data=f.read_bytes(),headers={'Authorization':'Bearer '+os.environ['WRITE_TOKEN'],'Content-Type':'application/octet-stream'}),timeout=120) as r: assert json.load(r)['size']==f.stat().st_size
+          print('Restricted failure evidence saved privately.')
+          PY
       - name: Deliver only to private candidate prerelease
         if: always() && steps.compile.outcome != 'skipped'
         env:
@@ -92,7 +129,7 @@ jobs:
                       with urllib.request.urlopen(req,timeout=90) as r:
                           raw=r.read();return json.loads(raw) if raw else {}
                   except urllib.error.HTTPError as e:
-                      if e.code==404:return None
+                      if e.code==404 and path.startswith('/releases/tags/'):return None
                       raise
               assert api('')['private']
               assert api('/releases/tags/'+os.environ['CANDIDATE']) is None
