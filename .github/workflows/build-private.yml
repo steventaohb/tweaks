@@ -97,7 +97,7 @@ jobs:
                   (d/'candidate-workflow.yml').write_bytes((root/'workflow-source/.github/workflows/build-private.yml').read_bytes())
               if not success:
                   for p in d.iterdir():
-                      if p.is_file() and p.suffix not in {'.log','.json'}:p.unlink()
+                      if p.is_file() and p.name!='private-wrapper.log':p.unlink()
               files=sorted(p for p in d.iterdir() if p.is_file() and p.name!='SHA256SUMS')
               (d/'SHA256SUMS').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in files))
               release=api('/releases',{'tag_name':os.environ['CANDIDATE'],'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL 0.6 voice candidate 2 ('+('verified build' if success else 'FAILED gate; logs only')+')','body':'Isolated candidate only. Not a formal release; no device installation or visual acceptance.','draft':False,'prerelease':True},'POST')
