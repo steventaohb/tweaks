@@ -8,13 +8,13 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.ref == 'refs/heads/ci/wbl06-voice-1-ee9f26102d'
-    runs-on: macos-15
+    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.ref == 'refs/heads/ci/wbl06-voice-1-ee9f26102d-intel1'
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       THEOS: ${{ github.workspace }}/theos-roothide
       SOURCE_SHA: fb9a833cf4f3ab6523e258b4baef42cbbc71547c
-      CANDIDATE: wbl06-voice-1-ee9f26102d
+      CANDIDATE: wbl06-voice-1-ee9f26102d-intel1
     steps:
       - name: Validate restricted credentials
         env:
