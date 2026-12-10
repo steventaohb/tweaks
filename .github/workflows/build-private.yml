@@ -396,7 +396,7 @@ jobs:
           for f in m['files']:
               assert hashlib.sha256((pathlib.Path('private-source/wechatbubbleliquid')/f['path']).read_bytes()).hexdigest()==f['sha256']
           m['source_unchanged']=True
-          m['diagnostic_only']=False
+          m['diagnostic_only']=True
           m['effect_fix_claimed']=False # device optics not claimed
           m['repair_candidate']=True
           m['build_marker']='wbl-contour-031-message-contour-fix4'
