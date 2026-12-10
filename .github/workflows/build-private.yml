@@ -316,6 +316,7 @@ jobs:
           SCHEME: ${{ inputs.scheme }}
           OUTPUT: ${{ inputs.output }}
           RELEASE_SUFFIX: ${{ inputs.release_suffix }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
           VERSION: ${{ steps.build.outputs.version }}
         run: |
           python3 - <<'PY'
@@ -336,6 +337,7 @@ jobs:
           packages=sorted((root/project/('standalone' if kind=='dylib' else 'packages')).glob('*.dylib' if kind=='dylib' else '*.deb'))
           if kind=='dylib': release_body=label+' standalone dylib diagnostic candidate; author rascal.'
           if suffix: release_body+=' Candidate: '+suffix+'.'
+          if project=='wechatbubbleliquid': release_body+=' Evidence: source zip, extracted dylib, runtime results, SHA256SUMS, test summary, private log.'
           assert len(packages)==expected_count, 'Unexpected deb count for selected scheme'
           import subprocess
           sha=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
@@ -354,6 +356,23 @@ jobs:
           if project=='wechatmessagegradient':
               packages += sorted((root/project/'entry-delivery').glob('*'))
               packages += [root/project/'tests/entry-runtime-results.json',pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log']
+          if project=='wechatbubbleliquid':
+              import hashlib,subprocess
+              work=root/project; evidence=work/'candidate-evidence'; evidence.mkdir(exist_ok=True)
+              debs=sorted((work/'packages').glob('*.deb')); assert len(debs)==1
+              z=evidence/'WBL-0.4-source.zip'
+              with z.open('wb') as f: subprocess.run(['git','-C',str(root),'archive','--format=zip','HEAD',project],stdout=f,check=True)
+              extracted=pathlib.Path(os.environ['RUNNER_TEMP'])/'wbl-verified'; subprocess.run(['dpkg-deb','-x',str(debs[0]),str(extracted)],check=True)
+              dylibs=list(extracted.rglob('RascalWeChatBubbleLiquid.dylib')); assert len(dylibs)==1
+              import shutil
+              dylib=evidence/'RascalWeChatBubbleLiquid.dylib'; shutil.copy2(dylibs[0],dylib)
+              runtime=work/'tests/entry-runtime-results.json'; assert runtime.is_file()
+              report=json.loads(runtime.read_text()); assert report['external_image'].startswith('true dlopen') and report['device_tested'] is False and report['results'] and all(x['status']=='passed' for x in report['results'])
+              summary=evidence/'test-summary.txt'; summary.write_text('WBL formal test summary\nsource_sha='+os.environ['SOURCE_SHA']+'\nmacOS runtime fixture: PASS ('+str(len(report['results']))+' cases)\nproduction source compiled arm64/arm64e with -Werror: PASS\npackage verifier: PASS\ndevice_tested=false\n')
+              log=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'; assert log.is_file()
+              assets=debs+[z,dylib,runtime,summary,log]
+              sums=evidence/'SHA256SUMS'; sums.write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in assets))
+              packages=assets+[sums]
           existing={a['name'] for a in release['assets']}
           assert not (existing & {p.name for p in packages}), 'Evidence already exists; do not overwrite'
           for p in packages:
@@ -428,3 +447,4 @@ jobs:
         run: |
           rm -rf "$GITHUB_WORKSPACE/private-source"
           rm -f "$RUNNER_TEMP/private-build.log"
+          rm -rf "$RUNNER_TEMP/wbl-verified"
