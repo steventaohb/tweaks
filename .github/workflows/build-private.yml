@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-publish:
-    if: inputs.project == 'wechatbubbleliquid' && inputs.scheme == 'rootless' && inputs.output == 'deb' && inputs.source_sha == '9b4137832b55e422af11075f9ada51cc55a1d548' && inputs.release_suffix == 'wbl-entry-exclusive-1-3-fix6' && github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true'
+    if: inputs.project == 'wechatbubbleliquid' && inputs.scheme == 'rootless' && inputs.output == 'deb' && inputs.source_sha == '489660837a8f6990906b63f2d598aadad114b9f4' && inputs.release_suffix == 'wbl-wmg-entry-port-brandfix1' && github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true'
     runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'alltags') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     env:
