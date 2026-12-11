@@ -128,6 +128,7 @@ jobs:
           # Never stream compiler errors/source snippets to this public run.
           LOG="$RUNNER_TEMP/private-build.log"
           export PRIVATE_BUILD_LOG="$LOG"
+          export PYTHONPATH="$PWD/tests${PYTHONPATH:+:$PYTHONPATH}"
           if [ "$PROJECT" = wechatmessagegradient ]; then
             export ADDITIONAL_CFLAGS='-Werror'
             export THEOS_VERBOSE=1
