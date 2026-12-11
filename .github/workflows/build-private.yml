@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-publish:
-    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && (inputs.project != 'wechatbubbleliquid' || (inputs.source_sha == 'c5d325ddb5e36ddd07600029551fcb94643b4593' && inputs.release_suffix == '') || (inputs.source_sha == '4cca8e5ac2167ad4d40dc6d05a1e64a0c9f7e57c' && inputs.release_suffix == 'voice-candidate-2'))
+    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && (inputs.project != 'wechatbubbleliquid' || (inputs.source_sha == 'c5d325ddb5e36ddd07600029551fcb94643b4593' && inputs.release_suffix == '') || (inputs.source_sha == '2cff8b1ac720643d54df3d2885830ff1f6318ae7' && inputs.release_suffix == 'voice-candidate-2'))
     runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'alltags') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     env:
