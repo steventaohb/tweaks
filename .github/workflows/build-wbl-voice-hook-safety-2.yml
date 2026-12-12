@@ -1,0 +1,180 @@
+name: Private WBL voice hook safety 2
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        required: true
+        type: choice
+        options: [wechatbubbleliquid]
+      scheme:
+        required: true
+        type: choice
+        options: [rootless]
+      output:
+        required: true
+        type: choice
+        options: [deb]
+      verify_existing_wmg_release:
+        required: true
+        type: boolean
+        default: false
+      source_sha:
+        description: Exact private hook-safety-1 source SHA
+        required: true
+        type: string
+      release_suffix:
+        description: Must equal voice-hook-safety-2
+        required: true
+        type: choice
+        options: [voice-hook-safety-2]
+permissions:
+  contents: read
+concurrency:
+  group: private-tweak-build
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.project == 'wechatbubbleliquid' && inputs.scheme == 'rootless' && inputs.output == 'deb' && inputs.verify_existing_wmg_release == false && inputs.source_sha == '42ba2f17f2964aebeaae1d1b88b915bc18f1da36' && inputs.release_suffix == 'voice-hook-safety-2'
+    runs-on: macos-15-intel
+    timeout-minutes: 55
+    env:
+      THEOS: ${{ github.workspace }}/theos-roothide
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      PROJECT: ${{ inputs.project }}
+      SCHEME: ${{ inputs.scheme }}
+      OUTPUT: ${{ inputs.output }}
+      RELEASE_SUFFIX: ${{ inputs.release_suffix }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+    steps:
+      - name: Initialize bounded private logs
+        run: |
+          printf 'WBL voice-hook-safety-2 source=%s\n' "$SOURCE_SHA" >"$RUNNER_TEMP/private-build.log"
+          : >"$RUNNER_TEMP/private-subprocess.log"
+      - name: Checkout exact candidate source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: steventaohb/deb
+          ref: ${{ inputs.source_sha }}
+          token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          path: private-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Checkout pinned Theos
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: roothide/theos
+          ref: 3ac89c984ec652fd16bcd91b33ae16de45ce76fa
+          path: theos-roothide
+          submodules: recursive
+          persist-credentials: false
+      - name: Checkout pinned SDK
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: theos/sdks
+          ref: 0222fd5413cf4b9af096f37b4621afa2688572f7
+          path: sdk-source
+          sparse-checkout: iPhoneOS16.5.sdk
+          persist-credentials: false
+      - name: Full Apple zero-skip gate before Homebrew
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/private-build.log"
+          export PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-subprocess.log"
+          export PYTHONPATH="$GITHUB_WORKSPACE/private-source/wechatbubbleliquid/tests"
+          set +e
+          (
+            set -euo pipefail
+            sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+            mkdir -p "$THEOS/sdks"
+            cp -R sdk-source/iPhoneOS16.5.sdk "$THEOS/sdks/iPhoneOS16.4.sdk"
+            cd private-source
+            test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+            python3 - <<'PY'
+          import json,hashlib,pathlib
+          p=pathlib.Path('wechatbubbleliquid');m=json.loads((p/'source-manifest.json').read_text())
+          assert m['candidate']=='wbl-0.6-voice-hook-safety-2' and m['file_count']==len(m['files'])==96
+          assert len({x['path'] for x in m['files']})==96
+          for x in m['files']:
+              f=p/x['path'];assert not f.is_symlink() and f.resolve().is_relative_to(p.resolve())
+              b=f.read_bytes();assert len(b)==x['size'] and hashlib.sha256(b).hexdigest()==x['sha256']
+          expected={x['sha256']+'  wechatbubbleliquid/'+x['path'] for x in m['files']}
+          expected.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
+          lines=(p/'manifest.sha256').read_text().splitlines()
+          assert len(lines)==97 and set(lines)==expected
+          PY
+            cd wechatbubbleliquid
+            python3 tests/test_source.py
+            python3 - <<'PY'
+          import json
+          r=json.load(open('tests/gate-results.json'))
+          assert r['successful'] is True and r['testsRun']>0
+          assert all(type(r[k]) is int and r[k]==0 for k in ('skipped','errors','failures'))
+          PY
+          ) >>"$LOG" 2>&1
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ]; then
+            echo 'Candidate Apple gate failed; details withheld.'
+            exit 1
+          fi
+      - name: Prepare dependencies and build Rootless package
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/private-build.log"
+          export PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-subprocess.log"
+          set +e
+          (
+            set -euo pipefail
+            brew unlink openssl@1.1 || true
+            if [ -L /usr/local/bin/openssl ] && [[ "$(readlink /usr/local/bin/openssl)" == *"openssl@1.1"* ]]; then rm -f /usr/local/bin/openssl; fi
+            brew install ldid dpkg xz
+            cd private-source/wechatbubbleliquid
+            sh build.sh rootless
+            python3 tests/verify_package.py packages/*.deb
+            python3 - <<'PY'
+          import glob,subprocess
+          p,=glob.glob('packages/*.deb')
+          assert subprocess.check_output(['dpkg-deb','-f',p,'Version'],text=True).strip()=='0.6'
+          PY
+            OUT="$RUNNER_TEMP/wbl-hook-safety2-evidence"; mkdir -p "$OUT"
+            cp packages/*.deb tests/gate-results.json tests/entry-runtime-results.json "$OUT/"
+            git -C .. archive --format=zip --output="$OUT/WBL-0.6-voice-hook-safety-2-source.zip" HEAD wechatbubbleliquid
+            dpkg-deb -x packages/*.deb "$RUNNER_TEMP/wbl-verified"
+            cp "$RUNNER_TEMP/wbl-verified/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib" "$OUT/"
+            printf 'source_sha=%s\nworkflow_sha=%s\nrun_id=%s\nrun_attempt=%s\nmacOS_gate=zero_skip_pass\nrootless_dual_arch=pass\ndevice_tested=false\nvisual_acceptance=not_performed\n' "$SOURCE_SHA" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$OUT/BUILD-IDENTITY.txt"
+          ) >>"$LOG" 2>&1
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ]; then
+            echo 'Candidate package failed; details withheld.'
+            exit 1
+          fi
+      - name: Publish full evidence to private Release only
+        env:
+          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          SOURCE_READ_TOKEN: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DELIVERY_MODE: success
+        run: |
+          mkdir -p workflow-helper
+          python3 -c "import base64,pathlib;pathlib.Path('workflow-helper/deliver.py').write_bytes(base64.b64decode('aW1wb3J0IGhhc2hsaWIsanNvbixvcyxwYXRobGliLHJlLHVybGxpYi5yZXF1ZXN0LHVybGxpYi5wYXJzZSxiYXNlNjQKQkFTRT0naHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9yZXBvcy9zdGV2ZW50YW9oYi9kZWInClRFTVA9cGF0aGxpYi5QYXRoKG9zLmVudmlyb25bJ1JVTk5FUl9URU1QJ10pOyBTSEE9b3MuZW52aXJvblsnU09VUkNFX1NIQSddOyBUT0tFTj1vcy5lbnZpcm9uWydSRUxFQVNFX1RPS0VOJ10KSEVBREVSUz17J0F1dGhvcml6YXRpb24nOidCZWFyZXIgJytUT0tFTiwnQWNjZXB0JzonYXBwbGljYXRpb24vdm5kLmdpdGh1Yitqc29uJywnVXNlci1BZ2VudCc6J3dibC1wcml2YXRlLWhvb2stc2FmZXR5MicsJ1gtR2l0SHViLUFwaS1WZXJzaW9uJzonMjAyMi0xMS0yOCd9CmNsYXNzIE5vUmVkaXJlY3QodXJsbGliLnJlcXVlc3QuSFRUUFJlZGlyZWN0SGFuZGxlcik6CiBkZWYgcmVkaXJlY3RfcmVxdWVzdChzZWxmLCphLCoqayk6IHJldHVybiBOb25lCk9QPXVybGxpYi5yZXF1ZXN0LmJ1aWxkX29wZW5lcihOb1JlZGlyZWN0KQpkZWYgcmVxKHVybCxkYXRhPU5vbmUsa2luZD0nYXBwbGljYXRpb24vanNvbicpOgogcD11cmxsaWIucGFyc2UudXJsc3BsaXQodXJsKTsgYXNzZXJ0IHAuc2NoZW1lPT0naHR0cHMnIGFuZCBwLmhvc3RuYW1lIGluIHsnYXBpLmdpdGh1Yi5jb20nLCd1cGxvYWRzLmdpdGh1Yi5jb20nfQogYXNzZXJ0IHAucGF0aD09Jy9yZXBvcy9zdGV2ZW50YW9oYi9kZWInIG9yIHAucGF0aC5zdGFydHN3aXRoKCcvcmVwb3Mvc3RldmVudGFvaGIvZGViLycpCiBoPWRpY3QoSEVBREVSUykKIGlmIGRhdGEgaXMgbm90IE5vbmU6aFsnQ29udGVudC1UeXBlJ109a2luZAogd2l0aCBPUC5vcGVuKHVybGxpYi5yZXF1ZXN0LlJlcXVlc3QodXJsLGRhdGE9ZGF0YSxoZWFkZXJzPWgpLHRpbWVvdXQ9OTApIGFzIHI6cmV0dXJuIGpzb24ubG9hZChyKQpkZWYgcmVkYWN0KGRhdGEpOgogZm9yIGtleSBpbiAoJ1JFTEVBU0VfVE9LRU4nLCdTT1VSQ0VfUkVBRF9UT0tFTicsJ0dJVEhVQl9UT0tFTicpOgogIHZhbHVlPW9zLmVudmlyb24uZ2V0KGtleSwnJykKICBpZiB2YWx1ZToKICAgZm9yIGIgaW4gKHZhbHVlLmVuY29kZSgpLHVybGxpYi5wYXJzZS5xdW90ZSh2YWx1ZSxzYWZlPScnKS5lbmNvZGUoKSxiYXNlNjQuYjY0ZW5jb2RlKHZhbHVlLmVuY29kZSgpKSxiYXNlNjQuYjY0ZW5jb2RlKCgneC1hY2Nlc3MtdG9rZW46Jyt2YWx1ZSkuZW5jb2RlKCkpKTpkYXRhPWRhdGEucmVwbGFjZShiLGInW1JFREFDVEVEXScpCiByZXR1cm4gZGF0YQphc3NlcnQgcmUuZnVsbG1hdGNoKCdbMC05YS1mXXs0MH0nLFNIQSkKYXNzZXJ0IHJlcShCQVNFKVsncHJpdmF0ZSddIGlzIFRydWUKbW9kZT1vcy5lbnZpcm9uWydERUxJVkVSWV9NT0RFJ107IGFzc2VydCBtb2RlIGluIHsnc3VjY2VzcycsJ2ZhaWx1cmUnfQpsb2c9VEVNUC8ncHJpdmF0ZS1idWlsZC5sb2cnOyBzdWI9VEVNUC8ncHJpdmF0ZS1zdWJwcm9jZXNzLmxvZycKYXNzZXJ0IGxvZy5pc19maWxlKCkgYW5kIGxvZy5zdGF0KCkuc3Rfc2l6ZT4wLCdwcml2YXRlIG1haW4gbG9nIG1pc3NpbmcnCnBhdGhzPVtsb2ddKyhbc3ViXSBpZiBzdWIuaXNfZmlsZSgpIGFuZCBzdWIuc3RhdCgpLnN0X3NpemUgZWxzZSBbXSkKaWYgbW9kZT09J3N1Y2Nlc3MnOgogZXY9VEVNUC8nd2JsLWhvb2stc2FmZXR5Mi1ldmlkZW5jZSc7IGFzc2VydCBldi5pc19kaXIoKQogcGF0aHMrPXNvcnRlZChwIGZvciBwIGluIGV2Lml0ZXJkaXIoKSBpZiBwLmlzX2ZpbGUoKSkKIGFzc2VydCBhbnkocC5zdWZmaXg9PScuZGViJyBmb3IgcCBpbiBwYXRocykKIHI9anNvbi5sb2FkcygoZXYvJ2dhdGUtcmVzdWx0cy5qc29uJykucmVhZF90ZXh0KCkpCiBhc3NlcnQgclsnc3VjY2Vzc2Z1bCddIGlzIFRydWUgYW5kIHJbJ3Rlc3RzUnVuJ10+MCBhbmQgYWxsKHJba109PTAgZm9yIGsgaW4gKCdza2lwcGVkJywnZmFpbHVyZXMnLCdlcnJvcnMnKSkKIHRhZz0nd2VjaGF0YnViYmxlbGlxdWlkLXYwLjYtdm9pY2UtaG9vay1zYWZldHktMicKZWxzZTogdGFnPSd3YmwtaG9vay1zYWZldHkyLWZhaWx1cmUtJytvcy5lbnZpcm9uWydHSVRIVUJfUlVOX0lEJ10rJy0nK29zLmVudmlyb25bJ0dJVEhVQl9SVU5fQVRURU1QVCddCnJlbD1yZXEoQkFTRSsnL3JlbGVhc2VzJyxqc29uLmR1bXBzKHsndGFnX25hbWUnOnRhZywndGFyZ2V0X2NvbW1pdGlzaCc6U0hBLCduYW1lJzonV0JMIHZvaWNlIGhvb2sgc2FmZXR5IDIgJyttb2RlLCdib2R5JzonSXNvbGF0ZWQgcHJpdmF0ZSBjYW5kaWRhdGU7IG5vIGluc3RhbGxhdGlvbi9kZXZpY2UgYWNjZXB0YW5jZS4gTG9ncyByZWRhY3RlZDsgbm8gcHVibGljIGFydGlmYWN0LicsJ2RyYWZ0JzpGYWxzZSwncHJlcmVsZWFzZSc6VHJ1ZX0pLmVuY29kZSgpKQphc3NlcnQgcmVsWyd0YXJnZXRfY29tbWl0aXNoJ109PVNIQSBhbmQgcmVsWydwcmVyZWxlYXNlJ10gaXMgVHJ1ZSBhbmQgbm90IHJlbFsnYXNzZXRzJ10KY29udGVudD17cC5uYW1lOihyZWRhY3QocC5yZWFkX2J5dGVzKCkpIGlmIHAuc3VmZml4PT0nLmxvZycgZWxzZSBwLnJlYWRfYnl0ZXMoKSkgZm9yIHAgaW4gcGF0aHN9CmNvbnRlbnRbJ1NIQTI1NlNVTVMnXT0nJy5qb2luKGhhc2hsaWIuc2hhMjU2KHYpLmhleGRpZ2VzdCgpKycgICcraysnXG4nIGZvciBrLHYgaW4gc29ydGVkKGNvbnRlbnQuaXRlbXMoKSkpLmVuY29kZSgpCmZvciBuYW1lLGRhdGEgaW4gY29udGVudC5pdGVtcygpOgogYT1yZXEocmVsWyd1cGxvYWRfdXJsJ10uc3BsaXQoJ3snKVswXSsnP25hbWU9Jyt1cmxsaWIucGFyc2UucXVvdGUobmFtZSxzYWZlPScnKSxkYXRhLCdhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0nKQogYXNzZXJ0IGFbJ3NpemUnXT09bGVuKGRhdGEpIGFuZCBhLmdldCgnZGlnZXN0Jyk9PSdzaGEyNTY6JytoYXNobGliLnNoYTI1NihkYXRhKS5oZXhkaWdlc3QoKQpjaGVjaz1yZXEoQkFTRSsnL3JlbGVhc2VzLycrc3RyKHJlbFsnaWQnXSkpCmFzc2VydCBjaGVja1sndGFyZ2V0X2NvbW1pdGlzaCddPT1TSEEgYW5kIHthWyduYW1lJ10gZm9yIGEgaW4gY2hlY2tbJ2Fzc2V0cyddfT09c2V0KGNvbnRlbnQpCnByaW50KCdQcml2YXRlIGNhbmRpZGF0ZSBldmlkZW5jZSB1cGxvYWRlZDsgZXZlcnkgYXNzZXQgZGlnZXN0IHZlcmlmaWVkLicpCg=='))"
+          python3 workflow-helper/deliver.py
+      - name: Save complete failure evidence privately
+        if: failure()
+        env:
+          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          SOURCE_READ_TOKEN: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DELIVERY_MODE: failure
+        run: |
+          mkdir -p workflow-helper
+          python3 -c "import base64,pathlib;pathlib.Path('workflow-helper/deliver.py').write_bytes(base64.b64decode('aW1wb3J0IGhhc2hsaWIsanNvbixvcyxwYXRobGliLHJlLHVybGxpYi5yZXF1ZXN0LHVybGxpYi5wYXJzZSxiYXNlNjQKQkFTRT0naHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9yZXBvcy9zdGV2ZW50YW9oYi9kZWInClRFTVA9cGF0aGxpYi5QYXRoKG9zLmVudmlyb25bJ1JVTk5FUl9URU1QJ10pOyBTSEE9b3MuZW52aXJvblsnU09VUkNFX1NIQSddOyBUT0tFTj1vcy5lbnZpcm9uWydSRUxFQVNFX1RPS0VOJ10KSEVBREVSUz17J0F1dGhvcml6YXRpb24nOidCZWFyZXIgJytUT0tFTiwnQWNjZXB0JzonYXBwbGljYXRpb24vdm5kLmdpdGh1Yitqc29uJywnVXNlci1BZ2VudCc6J3dibC1wcml2YXRlLWhvb2stc2FmZXR5MicsJ1gtR2l0SHViLUFwaS1WZXJzaW9uJzonMjAyMi0xMS0yOCd9CmNsYXNzIE5vUmVkaXJlY3QodXJsbGliLnJlcXVlc3QuSFRUUFJlZGlyZWN0SGFuZGxlcik6CiBkZWYgcmVkaXJlY3RfcmVxdWVzdChzZWxmLCphLCoqayk6IHJldHVybiBOb25lCk9QPXVybGxpYi5yZXF1ZXN0LmJ1aWxkX29wZW5lcihOb1JlZGlyZWN0KQpkZWYgcmVxKHVybCxkYXRhPU5vbmUsa2luZD0nYXBwbGljYXRpb24vanNvbicpOgogcD11cmxsaWIucGFyc2UudXJsc3BsaXQodXJsKTsgYXNzZXJ0IHAuc2NoZW1lPT0naHR0cHMnIGFuZCBwLmhvc3RuYW1lIGluIHsnYXBpLmdpdGh1Yi5jb20nLCd1cGxvYWRzLmdpdGh1Yi5jb20nfQogYXNzZXJ0IHAucGF0aD09Jy9yZXBvcy9zdGV2ZW50YW9oYi9kZWInIG9yIHAucGF0aC5zdGFydHN3aXRoKCcvcmVwb3Mvc3RldmVudGFvaGIvZGViLycpCiBoPWRpY3QoSEVBREVSUykKIGlmIGRhdGEgaXMgbm90IE5vbmU6aFsnQ29udGVudC1UeXBlJ109a2luZAogd2l0aCBPUC5vcGVuKHVybGxpYi5yZXF1ZXN0LlJlcXVlc3QodXJsLGRhdGE9ZGF0YSxoZWFkZXJzPWgpLHRpbWVvdXQ9OTApIGFzIHI6cmV0dXJuIGpzb24ubG9hZChyKQpkZWYgcmVkYWN0KGRhdGEpOgogZm9yIGtleSBpbiAoJ1JFTEVBU0VfVE9LRU4nLCdTT1VSQ0VfUkVBRF9UT0tFTicsJ0dJVEhVQl9UT0tFTicpOgogIHZhbHVlPW9zLmVudmlyb24uZ2V0KGtleSwnJykKICBpZiB2YWx1ZToKICAgZm9yIGIgaW4gKHZhbHVlLmVuY29kZSgpLHVybGxpYi5wYXJzZS5xdW90ZSh2YWx1ZSxzYWZlPScnKS5lbmNvZGUoKSxiYXNlNjQuYjY0ZW5jb2RlKHZhbHVlLmVuY29kZSgpKSxiYXNlNjQuYjY0ZW5jb2RlKCgneC1hY2Nlc3MtdG9rZW46Jyt2YWx1ZSkuZW5jb2RlKCkpKTpkYXRhPWRhdGEucmVwbGFjZShiLGInW1JFREFDVEVEXScpCiByZXR1cm4gZGF0YQphc3NlcnQgcmUuZnVsbG1hdGNoKCdbMC05YS1mXXs0MH0nLFNIQSkKYXNzZXJ0IHJlcShCQVNFKVsncHJpdmF0ZSddIGlzIFRydWUKbW9kZT1vcy5lbnZpcm9uWydERUxJVkVSWV9NT0RFJ107IGFzc2VydCBtb2RlIGluIHsnc3VjY2VzcycsJ2ZhaWx1cmUnfQpsb2c9VEVNUC8ncHJpdmF0ZS1idWlsZC5sb2cnOyBzdWI9VEVNUC8ncHJpdmF0ZS1zdWJwcm9jZXNzLmxvZycKYXNzZXJ0IGxvZy5pc19maWxlKCkgYW5kIGxvZy5zdGF0KCkuc3Rfc2l6ZT4wLCdwcml2YXRlIG1haW4gbG9nIG1pc3NpbmcnCnBhdGhzPVtsb2ddKyhbc3ViXSBpZiBzdWIuaXNfZmlsZSgpIGFuZCBzdWIuc3RhdCgpLnN0X3NpemUgZWxzZSBbXSkKaWYgbW9kZT09J3N1Y2Nlc3MnOgogZXY9VEVNUC8nd2JsLWhvb2stc2FmZXR5Mi1ldmlkZW5jZSc7IGFzc2VydCBldi5pc19kaXIoKQogcGF0aHMrPXNvcnRlZChwIGZvciBwIGluIGV2Lml0ZXJkaXIoKSBpZiBwLmlzX2ZpbGUoKSkKIGFzc2VydCBhbnkocC5zdWZmaXg9PScuZGViJyBmb3IgcCBpbiBwYXRocykKIHI9anNvbi5sb2FkcygoZXYvJ2dhdGUtcmVzdWx0cy5qc29uJykucmVhZF90ZXh0KCkpCiBhc3NlcnQgclsnc3VjY2Vzc2Z1bCddIGlzIFRydWUgYW5kIHJbJ3Rlc3RzUnVuJ10+MCBhbmQgYWxsKHJba109PTAgZm9yIGsgaW4gKCdza2lwcGVkJywnZmFpbHVyZXMnLCdlcnJvcnMnKSkKIHRhZz0nd2VjaGF0YnViYmxlbGlxdWlkLXYwLjYtdm9pY2UtaG9vay1zYWZldHktMicKZWxzZTogdGFnPSd3YmwtaG9vay1zYWZldHkyLWZhaWx1cmUtJytvcy5lbnZpcm9uWydHSVRIVUJfUlVOX0lEJ10rJy0nK29zLmVudmlyb25bJ0dJVEhVQl9SVU5fQVRURU1QVCddCnJlbD1yZXEoQkFTRSsnL3JlbGVhc2VzJyxqc29uLmR1bXBzKHsndGFnX25hbWUnOnRhZywndGFyZ2V0X2NvbW1pdGlzaCc6U0hBLCduYW1lJzonV0JMIHZvaWNlIGhvb2sgc2FmZXR5IDIgJyttb2RlLCdib2R5JzonSXNvbGF0ZWQgcHJpdmF0ZSBjYW5kaWRhdGU7IG5vIGluc3RhbGxhdGlvbi9kZXZpY2UgYWNjZXB0YW5jZS4gTG9ncyByZWRhY3RlZDsgbm8gcHVibGljIGFydGlmYWN0LicsJ2RyYWZ0JzpGYWxzZSwncHJlcmVsZWFzZSc6VHJ1ZX0pLmVuY29kZSgpKQphc3NlcnQgcmVsWyd0YXJnZXRfY29tbWl0aXNoJ109PVNIQSBhbmQgcmVsWydwcmVyZWxlYXNlJ10gaXMgVHJ1ZSBhbmQgbm90IHJlbFsnYXNzZXRzJ10KY29udGVudD17cC5uYW1lOihyZWRhY3QocC5yZWFkX2J5dGVzKCkpIGlmIHAuc3VmZml4PT0nLmxvZycgZWxzZSBwLnJlYWRfYnl0ZXMoKSkgZm9yIHAgaW4gcGF0aHN9CmNvbnRlbnRbJ1NIQTI1NlNVTVMnXT0nJy5qb2luKGhhc2hsaWIuc2hhMjU2KHYpLmhleGRpZ2VzdCgpKycgICcraysnXG4nIGZvciBrLHYgaW4gc29ydGVkKGNvbnRlbnQuaXRlbXMoKSkpLmVuY29kZSgpCmZvciBuYW1lLGRhdGEgaW4gY29udGVudC5pdGVtcygpOgogYT1yZXEocmVsWyd1cGxvYWRfdXJsJ10uc3BsaXQoJ3snKVswXSsnP25hbWU9Jyt1cmxsaWIucGFyc2UucXVvdGUobmFtZSxzYWZlPScnKSxkYXRhLCdhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0nKQogYXNzZXJ0IGFbJ3NpemUnXT09bGVuKGRhdGEpIGFuZCBhLmdldCgnZGlnZXN0Jyk9PSdzaGEyNTY6JytoYXNobGliLnNoYTI1NihkYXRhKS5oZXhkaWdlc3QoKQpjaGVjaz1yZXEoQkFTRSsnL3JlbGVhc2VzLycrc3RyKHJlbFsnaWQnXSkpCmFzc2VydCBjaGVja1sndGFyZ2V0X2NvbW1pdGlzaCddPT1TSEEgYW5kIHthWyduYW1lJ10gZm9yIGEgaW4gY2hlY2tbJ2Fzc2V0cyddfT09c2V0KGNvbnRlbnQpCnByaW50KCdQcml2YXRlIGNhbmRpZGF0ZSBldmlkZW5jZSB1cGxvYWRlZDsgZXZlcnkgYXNzZXQgZGlnZXN0IHZlcmlmaWVkLicpCg=='))"
+          python3 workflow-helper/deliver.py
+      - name: Clean private source and logs
+        if: always()
+        run: |
+          rm -rf "$GITHUB_WORKSPACE/private-source" "$GITHUB_WORKSPACE/workflow-helper" "$RUNNER_TEMP/wbl-verified" "$RUNNER_TEMP/wbl-hook-safety2-evidence"
+          rm -f "$RUNNER_TEMP/private-build.log" "$RUNNER_TEMP/private-subprocess.log"
