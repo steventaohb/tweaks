@@ -37,8 +37,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-publish:
-    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && (inputs.project != 'wechatbubbleliquid' || (inputs.source_sha == 'c5d325ddb5e36ddd07600029551fcb94643b4593' && inputs.release_suffix == '') || (inputs.source_sha == '2cff8b1ac720643d54df3d2885830ff1f6318ae7' && inputs.release_suffix == 'voice-candidate-2'))
-    runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'alltags') && 'macos-15-intel' || 'macos-15' }}
+    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && (inputs.project != 'wechatbubbleliquid' || (inputs.source_sha == 'c5d325ddb5e36ddd07600029551fcb94643b4593' && inputs.release_suffix == '') || (inputs.project == 'wechatbubbleliquid' && inputs.scheme == 'rootless' && inputs.output == 'deb' && inputs.source_sha == 'ce8ec076a58c09da543d473898504fa4282d9845' && inputs.release_suffix == 'voice-candidate-2'))
+    runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'alltags' || (inputs.project == 'wechatbubbleliquid' && inputs.release_suffix == 'voice-candidate-2')) && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     env:
       THEOS: ${{ github.workspace }}/theos-roothide
@@ -101,10 +101,31 @@ jobs:
         run: |
           set -euo pipefail
           sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
-          brew install ldid dpkg xz
+          if [ "$PROJECT" = wechatbubbleliquid ] && [ "$RELEASE_SUFFIX" = voice-candidate-2 ]; then
+            brew unlink openssl@1.1 || true
+            if [ -L /usr/local/bin/openssl ] && [[ "$(readlink /usr/local/bin/openssl)" == *"openssl@1.1"* ]]; then rm -f /usr/local/bin/openssl; fi
+          fi
           mkdir -p "$THEOS/sdks"
           cp -R sdk-source/iPhoneOS16.5.sdk "$THEOS/sdks/"
           cp -R sdk-source/iPhoneOS16.5.sdk "$THEOS/sdks/iPhoneOS16.4.sdk"
+          if [ "$PROJECT" = wechatbubbleliquid ] && [ "$RELEASE_SUFFIX" = voice-candidate-2 ]; then
+            LOG="$RUNNER_TEMP/private-build.log"
+            SUBPROCESS_LOG="$RUNNER_TEMP/private-subprocess.log"
+            : >"$LOG"; : >"$SUBPROCESS_LOG"
+            export THEOS PYTHONPATH="$GITHUB_WORKSPACE/private-source/$PROJECT/tests" PRIVATE_BUILD_LOG="$SUBPROCESS_LOG"
+            if ! (cd "$GITHUB_WORKSPACE/private-source/$PROJECT" && python3 tests/test_source.py) >"$LOG" 2>&1; then
+              echo 'Candidate macOS gate failed; diagnostics withheld.'; exit 1
+            fi
+            python3 - "$GITHUB_WORKSPACE/private-source/$PROJECT/tests/gate-results.json" <<'PYGATE'
+          import json,sys
+          result=json.load(open(sys.argv[1])); assert result['successful'] and result['skipped']==0 and result['testsRun']>0
+          PYGATE
+          fi
+          if [ "$PROJECT" = wechatbubbleliquid ] && [ "$RELEASE_SUFFIX" = voice-candidate-2 ]; then
+            brew unlink openssl@1.1 || true
+            if [ -L /usr/local/bin/openssl ] && [[ "$(readlink /usr/local/bin/openssl)" == *"openssl@1.1"* ]]; then rm -f /usr/local/bin/openssl; fi
+          fi
+          brew install ldid dpkg xz
       - name: Compile selected scheme with private logs
         id: build
         shell: bash
@@ -127,14 +148,16 @@ jobs:
           esac
           # Never stream compiler errors/source snippets to this public run.
           LOG="$RUNNER_TEMP/private-build.log"
-          export PRIVATE_BUILD_LOG="$LOG"
+          SUBPROCESS_LOG="$RUNNER_TEMP/private-subprocess.log"
+          [ -f "$LOG" ] || : >"$LOG"; [ -f "$SUBPROCESS_LOG" ] || : >"$SUBPROCESS_LOG"
+          export PRIVATE_BUILD_LOG="$SUBPROCESS_LOG"
           export PYTHONPATH="$PWD/tests${PYTHONPATH:+:$PYTHONPATH}"
           if [ "$PROJECT" = wechatmessagegradient ]; then
             export ADDITIONAL_CFLAGS='-Werror'
             export THEOS_VERBOSE=1
           fi
           if ! ( \
-              { [ ! -f tests/test_source.py ] || python3 tests/test_source.py; } && \
+              { if [ "$PROJECT" = wechatbubbleliquid ] && [ "$RELEASE_SUFFIX" = voice-candidate-2 ]; then :; else [ ! -f tests/test_source.py ] || python3 tests/test_source.py; fi; } && \
               { if [ "$PROJECT" = wechatmessagegradient ]; then
                   VERSION=$(python3 -c 'from pathlib import Path; print(dict(line.split(":",1) for line in Path("control").read_text().splitlines() if ":" in line)["Version"].strip())') &&
                   { for ARCH in arm64 arm64e; do
@@ -424,7 +447,7 @@ jobs:
           request(r['upload_url'].split('{')[0]+'?name=private-build.log',log.read_bytes(),'application/octet-stream')
           PY
       - name: Save WBL failure log to private Release
-        if: failure() && inputs.project == 'wechatbubbleliquid'
+        if: failure() && inputs.project == 'wechatbubbleliquid' && inputs.release_suffix != 'voice-candidate-2'
         env:
           RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
           SOURCE_SHA: ${{ inputs.source_sha }}
@@ -445,9 +468,31 @@ jobs:
           request(release['upload_url'].split('{')[0]+'?name=private-build.log',text.encode(),'application/octet-stream')
           print('Failure log saved privately for owner review.')
           PY
+      - name: Save WBL voice candidate full logs privately
+        if: failure() && inputs.project == 'wechatbubbleliquid' && inputs.release_suffix == 'voice-candidate-2'
+        env:
+          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          python3 - <<'PYLOG'
+          import os,json,pathlib,urllib.request,urllib.parse
+          base='https://api.github.com/repos/steventaohb/deb'
+          headers={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'wbl-voice-candidate-private-log'}
+          def req(url,data=None,kind='application/json'):
+              h=dict(headers)
+              if data is not None:h['Content-Type']=kind
+              with urllib.request.urlopen(urllib.request.Request(url,data=data,headers=h),timeout=90) as r:return json.load(r)
+          run=os.environ['GITHUB_RUN_ID']; attempt=os.environ.get('GITHUB_RUN_ATTEMPT','1')
+          rel=req(base+'/releases',json.dumps({'tag_name':'wbl-voice-candidate-failure-'+run+'-'+attempt,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL voice candidate private failure logs '+run+'-'+attempt,'body':'Full logs for isolated voice-candidate-2 attempt.','draft':False,'prerelease':True}).encode())
+          for name in ('private-build.log','private-subprocess.log'):
+              p=pathlib.Path(os.environ['RUNNER_TEMP'])/name
+              if p.is_file() and p.stat().st_size:
+                  data=p.read_bytes(); a=req(rel['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(name),data,'application/octet-stream'); assert a['size']==len(data)
+          print('Full candidate failure logs saved privately.')
+          PYLOG
       - name: Remove temporary source, packages and compiler log
         if: always()
         run: |
           rm -rf "$GITHUB_WORKSPACE/private-source"
-          rm -f "$RUNNER_TEMP/private-build.log"
+          rm -f "$RUNNER_TEMP/private-build.log" "$RUNNER_TEMP/private-subprocess.log"
           rm -rf "$RUNNER_TEMP/wbl-verified"
