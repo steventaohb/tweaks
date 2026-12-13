@@ -133,15 +133,16 @@ jobs:
             mapfile -t debs < <(rg --files packages -g '*.deb')
             test "${#debs[@]}" -eq 1
             python3 tests/verify_package.py "${debs[0]}"
-                        mkdir -p "$RUNNER_TEMP/wbl-linux-evidence"
+            mkdir -p "$RUNNER_TEMP/wbl-linux-evidence" "$RUNNER_TEMP/wbl-package"
+            cp "${debs[0]}" "$RUNNER_TEMP/wbl-linux-evidence/"
+            dpkg-deb -x "${debs[0]}" "$RUNNER_TEMP/wbl-package"
             python3 - "tests/linux-gate-results.json" <<'PYRESULT'
           import json,sys
           p=sys.argv[1];r=json.load(open(p));assert r['successful'] and r['failures']==r['errors']==0 and r['nativeAppleRuntimeExecuted'] is False
           r['rootlessPackageBuilt']=True;r['packageVerified']=True
           json.dump(r,open(p,'w'),indent=2);open(p,'a').write('\\n')
           PYRESULT
-            cp "${debs[0]}" tests/linux-gate-results.json "$RUNNER_TEMP/wbl-linux-evidence/"
-            dpkg-deb -x "${debs[0]}" "$RUNNER_TEMP/wbl-package"
+            cp tests/linux-gate-results.json "$RUNNER_TEMP/wbl-linux-evidence/"
             cp "$RUNNER_TEMP/wbl-package/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib" "$RUNNER_TEMP/wbl-linux-evidence/"
             printf 'source_sha=%s\nrunner=ubuntu-24.04\nrootless_deb=passed\narm64_arm64e=verified\nApple_native_runtime=NOT_EXECUTED\ndevice_tested=false\n' "$SOURCE_SHA" >"$RUNNER_TEMP/wbl-linux-evidence/BUILD-IDENTITY.txt"
           ) >>"$LOG" 2>&1
