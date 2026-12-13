@@ -140,7 +140,7 @@ jobs:
           import json,sys
           p=sys.argv[1];r=json.load(open(p));assert r['successful'] and r['failures']==r['errors']==0 and r['nativeAppleRuntimeExecuted'] is False
           r['rootlessPackageBuilt']=True;r['packageVerified']=True
-          json.dump(r,open(p,'w'),indent=2);open(p,'a').write('\\n')
+          json.dump(r,open(p,'w'),indent=2)
           PYRESULT
             cp tests/linux-gate-results.json "$RUNNER_TEMP/wbl-linux-evidence/"
             cp "$RUNNER_TEMP/wbl-package/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib" "$RUNNER_TEMP/wbl-linux-evidence/"
