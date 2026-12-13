@@ -62,10 +62,7 @@ jobs:
             export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
             test -x "$THEOS/toolchain/linux/iphone/bin/clang"
             for tool in clang; do command -v "$tool"; done
-            for tool in ld64 lipo otool strip ldid; do
-              find "$THEOS/toolchain/linux/iphone" -type f -name "$tool" -perm -111 -print -quit | rg -q .
-            done
-            echo "$THEOS/toolchain/linux/iphone/bin" >>"$GITHUB_PATH"
+            for tool in lipo otool strip ldid ld; do test -x "$THEOS/toolchain/linux/iphone/bin/$tool"; done
             clang --version
             python3 - <<'PYTHEOS'
           import os,plistlib,pathlib
@@ -87,8 +84,14 @@ jobs:
           set +e
           (
             set -euo pipefail
-            export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
-            export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk"
+            export PATH="$THEOS/bin:/usr/bin:/bin:$PATH"
+            export CC=/usr/bin/gcc
+            # iOS Theos prepends its cross-tool directory for syntax checks;
+            # native C fixtures must not pick its GNU-as-incompatible clang.
+            export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.5.sdk"
+            mkdir -p "$RUNNER_TEMP/linux-host-bin"
+            ln -sf /usr/bin/gcc "$RUNNER_TEMP/linux-host-bin/cc"
+            export PATH="$RUNNER_TEMP/linux-host-bin:$THEOS/bin:/usr/bin:/bin:$PATH"
             export RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
             export RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
             export THEOS
