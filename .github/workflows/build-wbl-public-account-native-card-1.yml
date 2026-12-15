@@ -5,7 +5,7 @@ on:
       source_sha: {description: exact source commit, required: true, type: string}
       confirm_linux_quota: {description: acknowledge one Ubuntu Actions run, required: true, type: boolean, default: false}
 permissions: {contents: read}
-concurrency: {group: wbl-linux-public-account-native-card-1, cancel-in-progress: false}
+concurrency: {group: wbl-linux-public-account-diagnostic-2, cancel-in-progress: false}
 jobs:
   build:
     if: github.repository == 'rascaltao/Tweaks' && github.actor == 'rascaltao' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1
@@ -107,7 +107,7 @@ jobs:
             python3 - <<'PYMAN'
           import pathlib,json,hashlib
           p=pathlib.Path('.');m=json.loads((p/'source-manifest.json').read_text())
-          assert m['candidate']=='wbl-0.6-public-account-native-card-1' and m['file_count']==103 and len(m['files'])==103
+          assert m['candidate']=='wbl-0.6-public-account-diagnostic-2' and m['file_count']==103 and len(m['files'])==103
           expected={e['sha256']+'  wechatbubbleliquid/'+e['path'] for e in m['files']}
           expected.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
           actual=set((p/'manifest.sha256').read_text().splitlines());assert len(actual)==104 and actual==expected
@@ -144,7 +144,7 @@ jobs:
           json.dump(r,open(p,'w'),indent=2)
           PYRESULT
             cp tests/linux-gate-results.json "$RUNNER_TEMP/wbl-linux-evidence/"
-            git -C .. archive --format=zip --output="$RUNNER_TEMP/wbl-linux-evidence/WBL-0.6-public-account-native-card-1-source.zip" HEAD wechatbubbleliquid
+            git -C .. archive --format=zip --output="$RUNNER_TEMP/wbl-linux-evidence/WBL-0.6-public-account-diagnostic-2-source.zip" HEAD wechatbubbleliquid
             cp "$RUNNER_TEMP/wbl-package/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib" "$RUNNER_TEMP/wbl-linux-evidence/"
             printf 'source_sha=%s\nrunner=ubuntu-24.04\nrootless_deb=passed\narm64_arm64e=verified\nApple_native_runtime=NOT_EXECUTED\ndevice_tested=false\n' "$SOURCE_SHA" >"$RUNNER_TEMP/wbl-linux-evidence/BUILD-IDENTITY.txt"
             printf "workflow_sha=%s\nrun_id=%s\nrun_attempt=%s\n" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >>"$RUNNER_TEMP/wbl-linux-evidence/BUILD-IDENTITY.txt"
