@@ -24,7 +24,7 @@ jobs:
           set -euo pipefail
           printf 'WBL Linux diagnostic source=%s\n' "$SOURCE_SHA" >"$RUNNER_TEMP/private-build.log"
           : >"$RUNNER_TEMP/private-subprocess.log"
-          test "$SOURCE_SHA" = '0cee15ca9dcaedcf04bda4d77766f606ca9524c9'
+          test "$SOURCE_SHA" = '1c2d5cc6b6a4aa315720fd04f540fede21a17eb'
           test "$CONFIRM_LINUX_QUOTA" = 'true'
       - name: Checkout exact private source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
