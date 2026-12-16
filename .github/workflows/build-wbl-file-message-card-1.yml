@@ -108,7 +108,7 @@ jobs:
             python3 - <<'PYMAN'
           import pathlib,json,hashlib
           p=pathlib.Path('.');m=json.loads((p/'source-manifest.json').read_text())
-          assert m['candidate']=='wbl-0.6-0.6.1-startup-profile-1' and m['file_count']==101 and len(m['files'])==101
+          assert m['candidate']=='wbl-0.6.1-startup-profile-1' and m['file_count']==102 and len(m['files'])==102
           expected={e['sha256']+'  wechatbubbleliquid/'+e['path'] for e in m['files']}
           expected.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
           actual=set((p/'manifest.sha256').read_text().splitlines());assert len(actual)==103 and actual==expected
