@@ -8,7 +8,7 @@ permissions: {contents: read}
 concurrency: {group: wbl-linux-0.6.1-startup-profile-1, cancel-in-progress: false}
 jobs:
   build:
-    if: github.repository == 'rascaltao/Tweaks' && github.actor == 'rascaltao' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1
+    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
