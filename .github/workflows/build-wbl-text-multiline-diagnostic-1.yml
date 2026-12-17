@@ -97,7 +97,19 @@ jobs:
             mkdir -p "$RUNNER_TEMP/linux-host-bin"
             ln -sf /usr/bin/gcc "$RUNNER_TEMP/linux-host-bin/cc"
             export PATH="$RUNNER_TEMP/linux-host-bin:$THEOS/bin:/usr/bin:/bin:$PATH"
-            export RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
+            # SDK fixture generators strip production imports; supply the one
+            # production trace declaration they intentionally call.
+            cat >"$RUNNER_TEMP/wbl-trace-decl.h" <<'PDECL'
+          #import <Foundation/Foundation.h>
+          FOUNDATION_EXPORT void rascal_wechatbubbleliquid_renderTraceContour(NSString *state);
+          PDECL
+            cat >"$RUNNER_TEMP/wbl-clang-wrapper" <<'PWRAP'
+          #!/usr/bin/env bash
+          exec "$WBL_REAL_CLANG" -include "$RUNNER_TEMP/wbl-trace-decl.h" "$@"
+          PWRAP
+            chmod +x "$RUNNER_TEMP/wbl-clang-wrapper"
+            export WBL_REAL_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
+            export RASCAL_DIAGNOSTICS_CLANG="$RUNNER_TEMP/wbl-clang-wrapper"
             export RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
             export THEOS
             export APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
