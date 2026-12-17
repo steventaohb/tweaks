@@ -2,7 +2,7 @@ name: Private WBL 0.6 text multiline diagnostic candidate
 on:
   workflow_dispatch:
     inputs:
-      source_sha: {description: exact source commit, required: true, type: string, default: 6ed93efa088716c9f4fcceadf5794d11d2d5a41b}
+      source_sha: {description: exact source commit, required: true, type: string, default: a4a1917711bb1d8d41b7ebd5ea6cdf68f73c057f}
       confirm_linux_quota: {description: acknowledge one Ubuntu Actions run, required: true, type: boolean, default: false}
 permissions: {contents: read}
 concurrency: {group: wbl-linux-0.6-text-multiline-diagnostic-2, cancel-in-progress: false}
@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 90
     env:
       SOURCE_SHA: ${{ inputs.source_sha }}
-      EXPECTED_SOURCE_SHA: 6ed93efa088716c9f4fcceadf5794d11d2d5a41b
+      EXPECTED_SOURCE_SHA: a4a1917711bb1d8d41b7ebd5ea6cdf68f73c057f
       CONFIRM_LINUX_QUOTA: ${{ inputs.confirm_linux_quota }}
       THEOS: ${{ github.workspace }}/theos
       APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
