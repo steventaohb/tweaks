@@ -1,4 +1,4 @@
-name: Private WBL 0.6 text multiline diagnostic candidate
+name: Private WBL 0.6 text multiline diagnostic revision 2
 on:
   workflow_dispatch:
     inputs:
