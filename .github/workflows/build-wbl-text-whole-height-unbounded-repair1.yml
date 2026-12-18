@@ -2,7 +2,7 @@ name: Private WBL 0.6 whole-height unbounded repair1
 on:
   workflow_dispatch:
     inputs:
-      source_sha: {description: exact source commit, required: true, type: string, default: 98283690c5f311fe0f80e64f5dab3ad6d1eedfe9}
+      source_sha: {description: exact source commit, required: true, type: string, default: 2c781d40510ab67aa79b7e069a456d5ab08890b5}
       confirm_linux_quota: {description: acknowledge one Ubuntu Actions run, required: true, type: boolean, default: false}
 permissions: {contents: read}
 concurrency: {group: wbl-linux-0.6-text-whole-height-unbounded-repair1, cancel-in-progress: false}
@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 90
     env:
       SOURCE_SHA: ${{ inputs.source_sha }}
-      EXPECTED_SOURCE_SHA: 98283690c5f311fe0f80e64f5dab3ad6d1eedfe9
+      EXPECTED_SOURCE_SHA: 2c781d40510ab67aa79b7e069a456d5ab08890b5
       CONFIRM_LINUX_QUOTA: ${{ inputs.confirm_linux_quota }}
       THEOS: ${{ github.workspace }}/theos
       APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
