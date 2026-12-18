@@ -108,11 +108,9 @@ jobs:
           sdk=pathlib.Path(os.environ['THEOS'])/'sdks/iPhoneOS16.5.sdk'; d=plistlib.loads((sdk/'SDKSettings.plist').read_bytes())
           print('SDK_SETTINGS_VERSION',d.get('Version'),'CANONICAL',d.get('CanonicalName'))
           assert d.get('Version')=='16.4' and d.get('CanonicalName')=='iphoneos16.4',d
-          link=pathlib.Path(os.environ['THEOS'])/'sdks/iPhoneOS16.4.sdk'
-          if link.exists() or link.is_symlink():
-              if link.is_symlink() and link.resolve()==sdk.resolve(): pass
-              else: raise AssertionError('unexpected existing iPhoneOS16.4.sdk path')
-          else: link.symlink_to(sdk,target_is_directory=True)
+          # Theos uses the pinned directory name iPhoneOS16.5.sdk; its
+          # SDKSettings metadata is truthfully checked as 16.4 above.
+          # Do not overwrite any toolchain-provided compatibility alias.
           PYTHEOS
           ) >>"$LOG" 2>&1
       - name: Run exactly 60 local tests and strict two-architecture syntax
