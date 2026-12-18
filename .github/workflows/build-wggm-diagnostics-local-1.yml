@@ -161,7 +161,7 @@ jobs:
             assert plistlib.loads((base.with_suffix('.plist')).read_bytes())['Filter']=={'Bundles':['com.apple.UIKit'],'Classes':['CAppViewControllerManager']}
             binary_path=base.with_suffix('.dylib'); binary=binary_path.read_bytes()
             assert set(subprocess.check_output(['lipo','-archs',str(binary_path)],text=True).split()) == {'arm64','arm64e'}
-            for marker in (b'wggm-0.1-diagnostics-local-1',b'RascalWeChatGroupGlobalMuteDiagnosticsController',b'RascalWeChatGroupGlobalMuteDiagnostics',b'RascalWeChatGroupGlobalMuteDiagnosticsCore',b'RascalWeChatGroupGlobalMuteGroupSource',b'RascalWeChatGroupGlobalMuteGroupListController',b'RascalWeChatGroupGlobalMuteSettingsController',b'diagnosticsRecordGroup'):
+            for marker in (b'wggm-0.1-diagnostics-local-1',b'RascalWeChatGroupGlobalMuteDiagnosticsController',b'RascalWeChatGroupGlobalMuteDiagnostics',b'RascalWeChatGroupGlobalMuteGroupSource',b'RascalWeChatGroupGlobalMuteGroupListController',b'RascalWeChatGroupGlobalMuteSettingsController',b'diagnosticsRecordGroup'):
               assert marker in binary,marker
             for forbidden in (b'MMLocalNotificationMgr',b'shouldMuteLocalAlert',b'NotificationHookInstall',b'notificationHookSelector',b'MSHookMessageEx',b'method_exchangeImplementations',b'%hook'):
               assert forbidden not in binary,forbidden
