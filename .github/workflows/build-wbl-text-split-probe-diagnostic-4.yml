@@ -2,7 +2,7 @@ name: Private WBL 0.6 text split probe diagnostic revision 4
 on:
   workflow_dispatch:
     inputs:
-      source_sha: {description: exact source commit, required: true, type: string, default: d5384236643d4cfc4d49e8c2d33c02c38c3ecbc6}
+      source_sha: {description: exact source commit, required: true, type: string, default: 40558ecb96bb1e055ceca804205bad740e82db42}
       confirm_linux_quota: {description: acknowledge one Ubuntu Actions run, required: true, type: boolean, default: false}
 permissions: {contents: read}
 concurrency: {group: wbl-linux-0.6-text-split-probe-diagnostic-4, cancel-in-progress: false}
@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 90
     env:
       SOURCE_SHA: ${{ inputs.source_sha }}
-      EXPECTED_SOURCE_SHA: d5384236643d4cfc4d49e8c2d33c02c38c3ecbc6
+      EXPECTED_SOURCE_SHA: 40558ecb96bb1e055ceca804205bad740e82db42
       CONFIRM_LINUX_QUOTA: ${{ inputs.confirm_linux_quota }}
       THEOS: ${{ github.workspace }}/theos
       APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
