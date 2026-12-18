@@ -120,10 +120,9 @@ jobs:
           python3 - <<'PY'
           import json,os,pathlib,unittest
           suite=unittest.defaultTestLoader.discover('tests',pattern='test_*.py'); count=suite.countTestCases(); assert count==60
-          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'wggm-evidence/tests-diagnostics-local-1-'+os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT']+'.log'
+          p=pathlib.Path(os.environ['RUNNER_TEMP']) / ('wggm-evidence/tests-diagnostics-local-1-'+os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT']+'.log')
           with p.open('w') as log: result=unittest.TextTestRunner(stream=log,verbosity=2).run(suite)
           data={'kind':'diagnostics-local-source-contract-plus-compiled-C-policy','testsRun':result.testsRun,'failures':len(result.failures),'errors':len(result.errors),'skipped':len(result.skipped),'successful':result.wasSuccessful(),'macOSFixturesExecuted':False,'nativeAppleRuntimeExecuted':False,'deviceTested':False,'notificationFilteringImplemented':False,'manualCopyDisplayedSnapshotOnly':True,'fileExportImplemented':False,'sourceSHA':os.environ['SOURCE_SHA']}
-          pathlib.Path(os.environ['RUNNER_TEMP'])/'wggm-evidence/test-results-diagnostics-local-1-'+os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT']+'.json'
           (pathlib.Path(os.environ['RUNNER_TEMP'])/'wggm-evidence/test-results-diagnostics-local-1-'+os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT']+'.json').write_text(json.dumps(data,indent=2)+'\n')
           assert result.wasSuccessful() and result.testsRun==60 and not result.skipped
           PY
