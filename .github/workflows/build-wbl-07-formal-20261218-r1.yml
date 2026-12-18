@@ -1,0 +1,193 @@
+name: Private WBL 0.7 formal release
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha: {description: exact source commit, required: true, type: string, default: 7200795fc538dc8b00defe1496439e7aa081f1f9}
+      confirm_linux_quota: {description: acknowledge one Ubuntu Actions run, required: true, type: boolean, default: false}
+permissions: {contents: read}
+concurrency: {group: wbl-linux-0.7-formal-20261218-r1, cancel-in-progress: false}
+jobs:
+  build:
+    if: (github.repository == 'minispro-1/tweaks' || github.repository == 'steventaohb/tweaks') && github.actor == github.repository_owner && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.confirm_linux_quota == true && inputs.source_sha == '7200795fc538dc8b00defe1496439e7aa081f1f9'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      EXPECTED_SOURCE_SHA: 7200795fc538dc8b00defe1496439e7aa081f1f9
+      CONFIRM_LINUX_QUOTA: ${{ inputs.confirm_linux_quota }}
+      THEOS: ${{ github.workspace }}/theos
+      APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
+      REQUIRE_UBUNTU_X64: 'true'
+    steps:
+      - name: Initialize local-only diagnostics
+        id: initialize
+        run: |
+          set -euo pipefail
+          printf 'WBL Linux diagnostic source=%s\n' "$SOURCE_SHA" >"$RUNNER_TEMP/private-build.log"
+          : >"$RUNNER_TEMP/private-subprocess.log"
+          test "$SOURCE_SHA" = "$EXPECTED_SOURCE_SHA"
+          test "$CONFIRM_LINUX_QUOTA" = 'true'
+      - name: Checkout exact private source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: steventaohb/deb
+          ref: ${{ inputs.source_sha }}
+          token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          path: private-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Install pinned Ubuntu Theos cross toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/private-build.log"
+          set +e
+          (
+            set -euo pipefail
+            test "$(uname -s)" = Linux
+            test "$(uname -m)" = x86_64
+            python3 --version
+            getconf GNU_LIBC_VERSION
+            sudo apt-get update
+            sudo apt-get install -y bash build-essential ca-certificates curl fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev clang
+            mkdir -p "$THEOS"
+            git clone --filter=blob:none https://github.com/roothide/theos.git "$THEOS"
+            git -C "$THEOS" checkout 3ac89c984ec652fd16bcd91b33ae16de45ce76fa
+            git -C "$THEOS" -c protocol.file.allow=always submodule update --init --recursive
+            test -x "$THEOS/vendor/dm.pl/dm.pl"
+            mkdir -p "$THEOS/toolchain"
+            curl -fL --retry 3 'https://github.com/L1ghtmann/llvm-project/releases/download/main-update_3-eabca92/iOSToolchain-x86_64.tar.xz' -o "$RUNNER_TEMP/ios-toolchain.tar.xz"
+            printf '%s  %s\n' 'cc9fbc7f8a3f9336f926cd4fb7cc2233a17b2ba40504cc8c0ff3211bd9df27e3' "$RUNNER_TEMP/ios-toolchain.tar.xz" | sha256sum -c -
+            tar -xJf "$RUNNER_TEMP/ios-toolchain.tar.xz" -C "$THEOS/toolchain"
+            git clone --filter=blob:none https://github.com/theos/sdks.git "$RUNNER_TEMP/theos-sdks"
+            git -C "$RUNNER_TEMP/theos-sdks" checkout 0222fd5413cf4b9af096f37b4621afa2688572f7
+            test -d "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk"
+            cp -a "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/iPhoneOS16.4.sdk"
+            cp -a "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/iPhoneOS16.5.sdk"
+            export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
+            test -x "$THEOS/toolchain/linux/iphone/bin/clang"
+            for tool in clang; do command -v "$tool"; done
+            for tool in lipo otool strip ldid ld; do test -x "$THEOS/toolchain/linux/iphone/bin/$tool"; done
+            clang --version
+            python3 - <<'PYTHEOS'
+          import os,plistlib,pathlib
+          sdk=pathlib.Path(os.environ['THEOS'])/'sdks/iPhoneOS16.4.sdk'
+          d=plistlib.loads((sdk/'SDKSettings.plist').read_bytes())
+          # The pinned SDK repository path is named iPhoneOS16.5.sdk, but
+          # its verified SDKSettings.plist identifies the actual SDK as 16.4.
+          assert d.get('Version')=='16.4' and d.get('CanonicalName')=='iphoneos16.4',d
+          PYTHEOS
+          ) >>"$LOG" 2>&1
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ]; then echo 'Linux toolchain setup failed; details private.'; exit 1; fi
+      - name: Run Ubuntu portable gate and real iOS SDK syntax only
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/private-build.log"
+          set +e
+          (
+            set -euo pipefail
+            export PATH="$THEOS/bin:/usr/bin:/bin:$PATH"
+            export CC=/usr/bin/gcc
+            # iOS Theos prepends its cross-tool directory for syntax checks;
+            # native C fixtures must not pick its GNU-as-incompatible clang.
+            export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk"
+            mkdir -p "$RUNNER_TEMP/linux-host-bin"
+            ln -sf /usr/bin/gcc "$RUNNER_TEMP/linux-host-bin/cc"
+            cat >"$RUNNER_TEMP/linux-host-bin/clang-19" <<'HOSTCLANG'
+          #!/bin/bash
+          set -euo pipefail
+          for argument in "$@"; do
+            case "$argument" in
+              -target|-isysroot|-fsyntax-only) exec "$THEOS/toolchain/linux/iphone/bin/clang" "$@" ;;
+            esac
+          done
+          exec /usr/bin/clang -B/usr/bin "$@"
+          HOSTCLANG
+            chmod 755 "$RUNNER_TEMP/linux-host-bin/clang-19"
+            export PATH="$RUNNER_TEMP/linux-host-bin:$THEOS/bin:/usr/bin:/bin:$PATH"
+            # All fixture declarations are frozen in the source commit.
+            export RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
+            export RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
+            export THEOS
+            export APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
+            cd private-source
+            test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+            test "$(rg -m1 '^Version:' wechatbubbleliquid/control | cut -d' ' -f2-)" = '0.7'
+            cd wechatbubbleliquid
+            export PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-subprocess.log"
+            python3 -c "import base64,os,pathlib;pathlib.Path(os.environ['RUNNER_TEMP'],'wbl07-linux-gate.py').write_bytes(base64.b64decode('IiIiRXh0ZXJuYWwgQ0kgZ2F0ZTsgZnJvemVuIHByb2plY3QvbmF0aXZlIGd1YXJkIHN0YXkgYnl0ZS1pZGVudGljYWwuIiIiCmltcG9ydCBpbXBvcnRsaWIsanNvbixvcyxwYXRobGliLHN1YnByb2Nlc3Msc3lzLHVuaXR0ZXN0ClJPT1Q9cGF0aGxpYi5QYXRoLmN3ZCgpO3N5cy5wYXRoLmluc2VydCgwLHN0cihST09ULyd0ZXN0cycpKQpmcm9tIHRlc3RfbGludXhfaG9va19kaWFnbm9zdGljX2dhdGUgaW1wb3J0IExpbnV4SG9va0RpYWdub3N0aWNHYXRlCkJBU0VMSU5FPSgndGVzdF9pbWFnZV9yYW5nZScsJ3Rlc3RfbWVzc2FnZV9zZW5kZXJfZGlyZWN0aW9uJywndGVzdF92b2ljZV9idWJibGVfYWRtaXNzaW9uJywndGVzdF92b2ljZV9ob29rX3NhZmV0eScsJ3Rlc3RfZGlhZ25vc3RpY3MnLCd0ZXN0X2NvbnRvdXJfd3JhcF9yZWFzb25zJywndGVzdF9jb250b3VyJywndGVzdF9idWJibGVfbGlmZWN5Y2xlX2NvbnRyYWN0JywndGVzdF9yZW5kZXJfcGF0aF9kaWFnbm9zdGljcycsJ3Rlc3RfZmlsZV9jYXJkX2NvdmVyYWdlJywndGVzdF9zdGFydHVwX3Byb2ZpbGUnLCd0ZXN0X2J1YmJsZV9nZW9tZXRyeScsJ3Rlc3RfZ2xhc3NfZWRnZScsJ3Rlc3Rfd2hvbGVfaGVpZ2h0X2NhcF9yZW1vdmFsJywndGVzdF93aG9sZV9oZWlnaHRfcmVwYWlyMScsJ3Rlc3RfbmF0aXZlX21hc2snLCd0ZXN0X2JvdW5kc19yZXBhaXJfcG9saWN5JykKQURERUQ9KCd0ZXN0X2ltYWdlX3Jlc29sdmVyJywndGVzdF9yZWNvcmRfY2FyZCcsJ3Rlc3RfYmFja2dyb3VuZF9hZGFwdGVyJywndGVzdF9iYWNrZ3JvdW5kX2dlb21ldHJ5X2RpYWdub3N0aWMnLCd0ZXN0X293bmVyX2RpYWdub3N0aWNzJykKY2xhc3MgRnJvemVuTmF0aXZlR3VhcmQodW5pdHRlc3QuVGVzdENhc2UpOgogZGVmIHRlc3RfbGludXhfbmF0aXZlX3JlbGVhc2VfZ3VhcmRfc3RpbGxfcmVqZWN0cyhzZWxmKToKICByPXN1YnByb2Nlc3MucnVuKFtzeXMuZXhlY3V0YWJsZSwndGVzdHMvdGVzdF9zb3VyY2UucHknXSxjYXB0dXJlX291dHB1dD1UcnVlLHRleHQ9VHJ1ZSx0aW1lb3V0PTMwKQogIHNlbGYuYXNzZXJ0RXF1YWwoci5yZXR1cm5jb2RlLDEpCiAgc2VsZi5hc3NlcnRJbignUmVsZWFzZSBnYXRlIHJlcXVpcmVzIG1hY09TIEFwcGxlIHJ1bnRpbWUnLHIuc3Rkb3V0K3Iuc3RkZXJyKQogZGVmIHRlc3RfcmVjb3JkX2ZpeHR1cmVfY29tcGlsZXJfc2RrX3ByZXNlbnQoc2VsZik6CiAgaW1wb3J0IHNodXRpbAogIHNlbGYuYXNzZXJ0VHJ1ZShzaHV0aWwud2hpY2goJ2NsYW5nLTE5JykpCiAgc2VsZi5hc3NlcnRUcnVlKChwYXRobGliLlBhdGgob3MuZW52aXJvblsnUkFTQ0FMX0lPU19TREsnXSkvJ1NES1NldHRpbmdzLnBsaXN0JykuaXNfZmlsZSgpKQpjbGFzcyBQZXJmRnJlZXplKHVuaXR0ZXN0LlRlc3RDYXNlKToKIGRlZiB0ZXN0X2Zyb3plbl9wZXJmX2FsZ29yaXRobV92b2ljZV9hbmRfcmVuZGVyZXJfZXhhY3Qoc2VsZik6CiAgaW1wb3J0IGhhc2hsaWIKICBleHBlY3RlZD17J0hlYWRlcnMvUmFzY2FsV2VDaGF0QnViYmxlTGlxdWlkSW1hZ2VSZXNvbHZlci5oJzogJzY1MTQ4NDM1YjBkM2M0MjI0NzMzYWE2OTJiMGIyYWI1MjFiNzBiNWI0MzRiMjJlZjljNjA4MWFjY2Y4YTM1Y2QnLCAnSGVhZGVycy9SYXNjYWxXZUNoYXRCdWJibGVMaXF1aWRJbWFnZVJhbmdlLmgnOiAnNmUwOWIzMzViN2MyNzJlY2U3ZGU0NTk3NDlhMjUyYzljNTE2MGViYzA4MzBiMTYxMzk4NzI3NmMwYmI2ODRiZScsICdTb3VyY2VzL1Jhc2NhbFdlQ2hhdEJ1YmJsZUxpcXVpZFZvaWNlLmgnOiAnZWQ0YjI3MjAxZTZhNDNmZTgzNTZkZTcxYjM3YmVhNDBkOGM4Y2ZlNDQ3OGQ1MzIzNzJmMjRmOGI1YzQxY2RmOScsICdTb3VyY2VzL1Jhc2NhbFdlQ2hhdEJ1YmJsZUxpcXVpZEJ1YmJsZS5tJzogJzQyNjc1NDZlMTUxNmJhNWFiZjM2MTYzNWQ0ZjRlNDY0MjU4OTQyY2YyYTA1ZDBlMjlhMWY4NWUzNzI1ZGJmMDgnLCAnU291cmNlcy9SYXNjYWxXZUNoYXRCdWJibGVMaXF1aWRSZWNvcmRDYXJkUnVudGltZS5oJzogJ2ZmNDBlMzczMWQwNDE5ODRiMmY1ZjVmZmU5ZTI4MDQ5NzkxMWJmMDlmNjdhYWY0MWNiZDk2ODdiYmQ4OTNjY2YnLCAnU291cmNlcy9SYXNjYWxXZUNoYXRCdWJibGVMaXF1aWRDb3JlLm0nOiAnYmFjZTIwYjE1NzY1NjAwNzliMTA0M2Y5NmM4ODIzYzgzYTdhMmJmOWZiNzgwMTAwNzZiYTNjOTc1ZDlmYmQyYScsICdIb29rcy9SYXNjYWxXZUNoYXRCdWJibGVMaXF1aWRNYWluLm0nOiAnZmJiNTk3ZTZlMzk2YTAzMzY3MTJmMDBjN2ZmZTFlZTBhZTg4MmQwNjc3NzkxMjBkYmJiNzY3NzMyNDVlYThiYycsICd0ZXN0cy9iYXNlbGluZXMvcmVwYWlyMS11bmNoYW5nZWQuanNvbic6ICc3ZTQxNTAwN2YwZmVhMDM2MGQ0NDRiYjMxMmE5NDhhZTY3Mzk1MTE2NzgwODQ4MWEyMDYxZjYwYTc2MjRiMmFmJywgJ3Rlc3RzL2Jhc2VsaW5lcy9jaGF0b3Blbi12b2ljZS1pbWFnZS1vbmx5Lmpzb24nOiAnM2M2MTUwNTI1ZTFhZDRlNzI1N2Q0ODdiNDNhMWYwYWIwNTBjMDJkOTM4NzJlNTY5ZDcxYjMxNWY0ZjNiNDQ0ZScsICd0ZXN0cy90ZXN0X2ltYWdlX3Jlc29sdmVyLnB5JzogJzkxMGEzOGQ5YzlkZDZhYjdlMTBjMDk3OTBmYjE5N2Q3NTYxZjQ4N2FhOTU2NTU2YzgxZDg5MTk5Mjc1NGU5NTQnLCAndGVzdHMvaW1hZ2VfcmVzb2x2ZXJfZml4dHVyZS5jJzogJzBmZjBjZjA5ZTNmYzc4YjBjMTZmYmI1YmViZTllNTA3OGNmNzEwYmI4ODA5NzkxYjg5NzRmYWUxOWFjYmM1ZjgnLCAndGVzdHMvdGVzdF93aG9sZV9oZWlnaHRfcmVwYWlyMS5weSc6ICc0NDUyZmRlYjVmYzJkNjRkN2RiZTRkNDMwYzBlNDFjNjQyYTYzY2Q2Y2YyMTVkODQ2Y2VlZDI5NThkN2ZhNjI1J30KICBmb3IgbixoIGluIGV4cGVjdGVkLml0ZW1zKCk6c2VsZi5hc3NlcnRFcXVhbChoYXNobGliLnNoYTI1NigoUk9PVC9uKS5yZWFkX2J5dGVzKCkpLmhleGRpZ2VzdCgpLGgsbikKIGRlZiB0ZXN0X3BlcmZfbWFuaWZlc3RfaWRlbnRpdHlfc2VsZl9oYXNoX2FuZF9maWxlX2NvdW50KHNlbGYpOgogIG09anNvbi5sb2FkcygoUk9PVC8nc291cmNlLW1hbmlmZXN0Lmpzb24nKS5yZWFkX3RleHQoKSkKICBzZWxmLmFzc2VydEVxdWFsKG1bJ2NhbmRpZGF0ZSddLCd3YmwtMC43LWZvcm1hbC0yMDI2MTIxOC1yMScpO3NlbGYuYXNzZXJ0RXF1YWwobVsndmVyc2lvbiddLCcwLjcnKTtzZWxmLmFzc2VydEVxdWFsKG1bJ2ZpbGVfY291bnQnXSwxMTkpCiAgc2VsZi5hc3NlcnRFcXVhbChtWydmcm96ZW5faW5wdXRfYXJjaGl2ZV9zaGEyNTYnXSwnZjlmMzExOTg4ZmIwZjc0M2ViODM3MzI3NjAzYzU5YWZmMmU5ZDYxOGI5ZTlkMTg0MjA1YmYwMjQ4Y2Y0NWI5MCcpCiBkZWYgdGVzdF9zaGFyZWRfc3luY19wYXNzX2NsZWFudXBfYW5kX3JlY29yZF9kaWFnbm9zdGljcyhzZWxmKToKICBmcm9tIHRlc3RfYmFja2dyb3VuZF9hZGFwdGVyIGltcG9ydCBmdW5jdGlvbgogIGI9KFJPT1QvJ1NvdXJjZXMvUmFzY2FsV2VDaGF0QnViYmxlTGlxdWlkQnViYmxlLm0nKS5yZWFkX3RleHQoKQogIGluc3RhbGw9ZnVuY3Rpb24oYiwndm9pZCByYXNjYWxfd2VjaGF0YnViYmxlbGlxdWlkX2luc3RhbGxCdWJibGUoJykKICBzZWxmLmFzc2VydEluKCdCT09MIGltYWdlUGFzcz1yYXNjYWxfd2JsX2ltYWdlX2JlZ2luKFlFUyk7JyxpbnN0YWxsKQogIHNlbGYuYXNzZXJ0SW4oJ0BmaW5hbGx5IHsgcmFzY2FsX3dibF9pbWFnZV9lbmQoaW1hZ2VQYXNzKTsgfScsaW5zdGFsbCkKICByZWNvcmQ9KFJPT1QvJ1NvdXJjZXMvUmFzY2FsV2VDaGF0QnViYmxlTGlxdWlkUmVjb3JkQ2FyZFJ1bnRpbWUuaCcpLnJlYWRfdGV4dCgpCiAgbW9kZWw9ZnVuY3Rpb24ocmVjb3JkLCdzdGF0aWMgTlNTdHJpbmcgKnJhc2NhbF93YmxfcmVjb3JkX21vZGVsUmVhc29uKCcpCiAgc2VsZi5hc3NlcnRJbignQk9PTCBpbWFnZVBhc3M9cmFzY2FsX3dibF9pbWFnZV9iZWdpbihOU1RocmVhZC5pc01haW5UaHJlYWQpOycsbW9kZWwpCiAgc2VsZi5hc3NlcnRJbignQGZpbmFsbHkgeyByYXNjYWxfd2JsX2ltYWdlX2VuZChpbWFnZVBhc3MpOyB9Jyxtb2RlbCkKICBzZWxmLmFzc2VydEluKCdAImltYWdlUmVzb2x1dGlvbiInLHJlY29yZCk7c2VsZi5hc3NlcnRJbignQCJwcmVmbGlnaHRUaW1pbmciJyxyZWNvcmQpCgpzdWl0ZT11bml0dGVzdC5UZXN0U3VpdGUoKTtzdWl0ZS5hZGRUZXN0cyh1bml0dGVzdC5kZWZhdWx0VGVzdExvYWRlci5sb2FkVGVzdHNGcm9tVGVzdENhc2UoUGVyZkZyZWV6ZSkpO3N1aXRlLmFkZFRlc3RzKHVuaXR0ZXN0LmRlZmF1bHRUZXN0TG9hZGVyLmxvYWRUZXN0c0Zyb21UZXN0Q2FzZShMaW51eEhvb2tEaWFnbm9zdGljR2F0ZSkpO3N1aXRlLmFkZFRlc3RzKHVuaXR0ZXN0LmRlZmF1bHRUZXN0TG9hZGVyLmxvYWRUZXN0c0Zyb21UZXN0Q2FzZShGcm96ZW5OYXRpdmVHdWFyZCkpCmZvciBtb2R1bGUgaW4gQkFTRUxJTkUrQURERUQ6c3VpdGUuYWRkVGVzdHModW5pdHRlc3QuZGVmYXVsdFRlc3RMb2FkZXIubG9hZFRlc3RzRnJvbU5hbWUobW9kdWxlKSkKcj11bml0dGVzdC5UZXh0VGVzdFJ1bm5lcih2ZXJib3NpdHk9MikucnVuKHN1aXRlKQpza2lwcz1beyd0ZXN0JzpzdHIodCksJ3JlYXNvbic6cmVhc29ufSBmb3IgdCxyZWFzb24gaW4gci5za2lwcGVkXQojIE1pc3NpbmcgZml4dHVyZSB0b29sY2hhaW5zIG11c3QgZmFpbCwgbmV2ZXIgYmUgaGlkZGVuIGJlaGluZCBzeW50YXggc2tpcHMuCmFsbG93ZWQ9KCdGb3VuZGF0aW9uJywnQXBwbGUnLCdRdWFydHpDb3JlJywnbWFjT1MnLCdEYXJ3aW4nKQppbnZhbGlkPVt4IGZvciB4IGluIHNraXBzIGlmIG5vdCBhbnkoYS5sb3dlcigpIGluIHhbJ3JlYXNvbiddLmxvd2VyKCkgZm9yIGEgaW4gYWxsb3dlZCldCnJlcG9ydD17J3BsYXRmb3JtJzonVWJ1bnR1IExpbnV4IHg4Nl82NCcsJ3Rlc3RzUnVuJzpyLnRlc3RzUnVuLCdwYXNzZWQnOnIudGVzdHNSdW4tbGVuKHNraXBzKS1sZW4oci5mYWlsdXJlcyktbGVuKHIuZXJyb3JzKSwnc2tpcHBlZCc6bGVuKHNraXBzKSwnc2tpcHBlZERldGFpbHMnOnNraXBzLCdmYWlsdXJlcyc6bGVuKHIuZmFpbHVyZXMpLCdlcnJvcnMnOmxlbihyLmVycm9ycyksJ3N1Y2Nlc3NmdWwnOnIud2FzU3VjY2Vzc2Z1bCgpIGFuZCBub3QgaW52YWxpZCwndW5leHBlY3RlZFNraXBzJzppbnZhbGlkLCduYXRpdmVBcHBsZVJ1bnRpbWVFeGVjdXRlZCc6RmFsc2UsJ25hdGl2ZVJ1bnRpbWVDbGFpbSc6RmFsc2UsJ25hdGl2ZVJlbGVhc2VHdWFyZFByZXNlcnZlZCc6VHJ1ZSwnc3RyaWN0U3ludGF4QXJjaGl0ZWN0dXJlcyc6Wydhcm02NCcsJ2FybTY0ZSddLCdwcm9kdWN0aW9uVW5pdHNQZXJBcmNoaXRlY3R1cmUnOjEwLCdiYXNlbGluZU1vZHVsZXMnOmxpc3QoQkFTRUxJTkUpLCdhZGRlZE1vZHVsZXMnOmxpc3QoQURERUQpLCdyb290bGVzc1BhY2thZ2VCdWlsdCc6RmFsc2UsJ3BhY2thZ2VWZXJpZmllZCc6RmFsc2V9CihST09ULyd0ZXN0cy9saW51eC1nYXRlLXJlc3VsdHMuanNvbicpLndyaXRlX3RleHQoanNvbi5kdW1wcyhyZXBvcnQsaW5kZW50PTIpKydcbicpCmFzc2VydCByZXBvcnRbJ3N1Y2Nlc3NmdWwnXSwnVWJ1bnR1IHBvcnRhYmxlL1NESyBnYXRlIGZhaWxlZDsgaW5zcGVjdCBwcml2YXRlIGxvZ3MnCnByaW50KCdQQVNTIFVidW50dSBwb3J0YWJsZS9TREsgZ2F0ZTsgQXBwbGUvV2VDaGF0IHJ1bnRpbWUgTk9UIEVYRUNVVEVEJykK'))"
+            python3 "$RUNNER_TEMP/wbl07-linux-gate.py"
+            cat tests/linux-gate-results.json >>"$LOG"
+            python3 - <<'PYMAN'
+          import pathlib,json,hashlib
+          p=pathlib.Path('.');m=json.loads((p/'source-manifest.json').read_text())
+          assert m['candidate']=='wbl-0.7-formal-20261218-r1' and m['file_count']==len(m['files'])==119
+          expected={e['sha256']+'  wechatbubbleliquid/'+e['path'] for e in m['files']}
+          expected.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
+          actual=set((p/'manifest.sha256').read_text().splitlines());assert len(actual)==len(m['files'])+1 and actual==expected
+          for e in m['files']:
+              f=p/e['path'];b=f.read_bytes();assert len(b)==e['size'] and hashlib.sha256(b).hexdigest()==e['sha256']
+          PYMAN
+          ) >>"$LOG" 2>&1
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ]; then echo 'Linux portable/SDK gate failed; diagnostics remain private.'; exit 1; fi
+      - name: Build Rootless, verify and package Linux evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/private-build.log"
+          set +e
+          (
+            set -euo pipefail
+            export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
+            export THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false
+            cd private-source/wechatbubbleliquid
+            make clean THEOS_PACKAGE_SCHEME=rootless
+            make package THEOS_PACKAGE_SCHEME=rootless
+            mapfile -t debs < <(rg --files packages -g '*.deb')
+            test "${#debs[@]}" -eq 1
+            python3 tests/verify_package.py "${debs[0]}"
+            mkdir -p "$RUNNER_TEMP/wbl-linux-evidence" "$RUNNER_TEMP/wbl-package"
+            cp "${debs[0]}" "$RUNNER_TEMP/wbl-linux-evidence/"
+            dpkg-deb -x "${debs[0]}" "$RUNNER_TEMP/wbl-package"
+            python3 - "tests/linux-gate-results.json" <<'PYRESULT'
+          import json,sys
+          p=sys.argv[1];r=json.load(open(p));assert r['successful'] and r['failures']==r['errors']==0 and r['nativeAppleRuntimeExecuted'] is False
+          r['rootlessPackageBuilt']=True;r['packageVerified']=True
+          json.dump(r,open(p,'w'),indent=2)
+          PYRESULT
+            cp tests/linux-gate-results.json "$RUNNER_TEMP/wbl-linux-evidence/"
+            dpkg-deb -f "${debs[0]}" >"$RUNNER_TEMP/wbl-linux-evidence/control"
+            cp "$RUNNER_TEMP/wbl07-linux-gate.py" "$RUNNER_TEMP/wbl-linux-evidence/linux_gate.py"
+            cp source-manifest.json manifest.sha256 "$RUNNER_TEMP/wbl-linux-evidence/"
+            lipo -archs "$RUNNER_TEMP/wbl-package/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib" >"$RUNNER_TEMP/wbl-linux-evidence/DYLIB-ARCHS.txt"
+            otool -L "$RUNNER_TEMP/wbl-package/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib" >"$RUNNER_TEMP/wbl-linux-evidence/DYLIB-DEPS.txt"
+            git -C .. archive --format=zip --output="$RUNNER_TEMP/wbl-linux-evidence/WBL-0.7-formal-source.zip" HEAD wechatbubbleliquid
+            cp "$RUNNER_TEMP/wbl-package/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib" "$RUNNER_TEMP/wbl-linux-evidence/"
+            printf 'source_sha=%s\nrunner=ubuntu-24.04\nrootless_deb=passed\narm64_arm64e=verified\nApple_native_runtime=NOT_EXECUTED\nversion=0.7\nmarker=wbl-0.7-formal-20261218-r1\ndevice_tested=false\n' "$SOURCE_SHA" >"$RUNNER_TEMP/wbl-linux-evidence/BUILD-IDENTITY.txt"
+            printf "workflow_sha=%s\nrun_id=%s\nrun_attempt=%s\nworkflow_repository=%s\n" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_REPOSITORY" >>"$RUNNER_TEMP/wbl-linux-evidence/BUILD-IDENTITY.txt"
+          ) >>"$LOG" 2>&1
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ]; then echo 'Linux Rootless package failed; details private.'; exit 1; fi
+      - name: Publish private diagnostics candidate
+        if: success()
+        env: {DELIVERY_MODE: success, SOURCE_SHA: "${{ inputs.source_sha }}", RELEASE_TOKEN: "${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}", SOURCE_READ_TOKEN: "${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}", GITHUB_TOKEN: "${{ github.token }}"}
+        run: |
+          mkdir -p workflow-helper
+          python3 -c "import base64,pathlib;pathlib.Path('workflow-helper/deliver.py').write_bytes(base64.b64decode('aW1wb3J0IGJhc2U2NCxoYXNobGliLGpzb24sb3MscGF0aGxpYixyZSx1cmxsaWIuZXJyb3IsdXJsbGliLnBhcnNlLHVybGxpYi5yZXF1ZXN0CkJBU0U9J2h0dHBzOi8vYXBpLmdpdGh1Yi5jb20vcmVwb3Mvc3RldmVudGFvaGIvZGViJwpUPXBhdGhsaWIuUGF0aChvcy5lbnZpcm9uWydSVU5ORVJfVEVNUCddKTtTSEE9b3MuZW52aXJvblsnU09VUkNFX1NIQSddO1RPS0VOPW9zLmVudmlyb25bJ1JFTEVBU0VfVE9LRU4nXTtSRUFEX1RPS0VOPW9zLmVudmlyb25bJ1NPVVJDRV9SRUFEX1RPS0VOJ10KSD17J0F1dGhvcml6YXRpb24nOidCZWFyZXIgJytUT0tFTiwnQWNjZXB0JzonYXBwbGljYXRpb24vdm5kLmdpdGh1Yitqc29uJywnVXNlci1BZ2VudCc6J3dibC1saW51eC1jaGF0b3Blbi1wZXJmLTA2NS0xJywnWC1HaXRIdWItQXBpLVZlcnNpb24nOicyMDIyLTExLTI4J30KY2xhc3MgTm9SZWRpcmVjdCh1cmxsaWIucmVxdWVzdC5IVFRQUmVkaXJlY3RIYW5kbGVyKToKIGRlZiByZWRpcmVjdF9yZXF1ZXN0KHNlbGYsKmEsKiprKTpyZXR1cm4gTm9uZQpPUD11cmxsaWIucmVxdWVzdC5idWlsZF9vcGVuZXIoTm9SZWRpcmVjdCkKZGVmIHJlcSh1cmwsZGF0YT1Ob25lLGN0eXBlPSdhcHBsaWNhdGlvbi9qc29uJyx0b2tlbj1Ob25lKToKIHU9dXJsbGliLnBhcnNlLnVybHNwbGl0KHVybCk7YXNzZXJ0IHUuc2NoZW1lPT0naHR0cHMnIGFuZCB1Lmhvc3RuYW1lIGluICgnYXBpLmdpdGh1Yi5jb20nLCd1cGxvYWRzLmdpdGh1Yi5jb20nKQogYXNzZXJ0IHUucGF0aD09Jy9yZXBvcy9zdGV2ZW50YW9oYi9kZWInIG9yIHUucGF0aC5zdGFydHN3aXRoKCcvcmVwb3Mvc3RldmVudGFvaGIvZGViLycpCiBoPWRpY3QoSCkKIGlmIHRva2VuOmhbJ0F1dGhvcml6YXRpb24nXT0nQmVhcmVyICcrdG9rZW4KIGlmIGRhdGEgaXMgbm90IE5vbmU6aFsnQ29udGVudC1UeXBlJ109Y3R5cGUKIHdpdGggT1Aub3Blbih1cmxsaWIucmVxdWVzdC5SZXF1ZXN0KHVybCxkYXRhPWRhdGEsaGVhZGVycz1oKSx0aW1lb3V0PTkwKSBhcyByOnJldHVybiBqc29uLmxvYWQocikKZGVmIGFic2VudCh1cmwpOgogdHJ5OnJlcSh1cmwsdG9rZW49UkVBRF9UT0tFTikKIGV4Y2VwdCB1cmxsaWIuZXJyb3IuSFRUUEVycm9yIGFzIGU6CiAgaWYgZS5jb2RlPT00MDQ6cmV0dXJuCiAgcmFpc2UKIHJhaXNlIEFzc2VydGlvbkVycm9yKCdFeGlzdGluZyByZWxlYXNlIG9yIHRhZzsgcmVmdXNpbmcgb3ZlcndyaXRlJykKZGVmIHJlZChiKToKIGZvciBrZXkgaW4gKCdSRUxFQVNFX1RPS0VOJywnU09VUkNFX1JFQURfVE9LRU4nLCdHSVRIVUJfVE9LRU4nKToKICB2PW9zLmVudmlyb24uZ2V0KGtleSwnJykKICBpZiB2OgogICBmb3IgeCBpbiAodi5lbmNvZGUoKSx1cmxsaWIucGFyc2UucXVvdGUodixzYWZlPScnKS5lbmNvZGUoKSxiYXNlNjQuYjY0ZW5jb2RlKHYuZW5jb2RlKCkpLGJhc2U2NC5iNjRlbmNvZGUoKCd4LWFjY2Vzcy10b2tlbjonK3YpLmVuY29kZSgpKSk6Yj1iLnJlcGxhY2UoeCxiJ1tSRURBQ1RFRF0nKQogcmV0dXJuIGIKZGVmIGNhbm9uaWNhbF9uYW1lKG5hbWUpOgogIyBHaXRIdWIgcmV3cml0ZXMgfiB0byAuOyBwcmUtY2Fub25pY2FsaXplIGJlZm9yZSBjaGVja3N1bXMvdXBsb2FkL2NvbXBhcmlzb24uCiBuYW1lPXJlLnN1YihyJ1teQS1aYS16MC05Ll8tXScsJy0nLG5hbWUucmVwbGFjZSgnficsJy4nKSkuc3RyaXAoJy4nKQogYXNzZXJ0IG5hbWUgYW5kIGxlbihuYW1lKTw9MjQwIGFuZCBuYW1lIG5vdCBpbiAoJy4nLCcuLicsJ1NIQTI1NlNVTVMnKQogcmV0dXJuIG5hbWUKZGVmIG1haW4oKToKIGFzc2VydCByZS5mdWxsbWF0Y2goJ1swLTlhLWZdezQwfScsU0hBKSBhbmQgcmVxKEJBU0UsdG9rZW49UkVBRF9UT0tFTilbJ3ByaXZhdGUnXSBpcyBUcnVlCiBtb2RlPW9zLmVudmlyb25bJ0RFTElWRVJZX01PREUnXTthc3NlcnQgbW9kZSBpbiAoJ3N1Y2Nlc3MnLCdmYWlsdXJlJykKIGxvZz1ULydwcml2YXRlLWJ1aWxkLmxvZyc7YXNzZXJ0IGxvZy5pc19maWxlKCkgYW5kIGxvZy5zdGF0KCkuc3Rfc2l6ZT4wCiBwYXRocz1bbG9nXTtzdWI9VC8ncHJpdmF0ZS1zdWJwcm9jZXNzLmxvZycKIGlmIHN1Yi5pc19maWxlKCkgYW5kIHN1Yi5zdGF0KCkuc3Rfc2l6ZTpwYXRocy5hcHBlbmQoc3ViKQogaWYgbW9kZT09J3N1Y2Nlc3MnOgogIGQ9VC8nd2JsLWxpbnV4LWV2aWRlbmNlJzthc3NlcnQgZC5pc19kaXIoKTtwYXRocys9c29ydGVkKHggZm9yIHggaW4gZC5pdGVyZGlyKCkgaWYgeC5pc19maWxlKCkpCiAgYXNzZXJ0IGFueSh4LnN1ZmZpeD09Jy5kZWInIGZvciB4IGluIHBhdGhzKQogIG1ldGE9anNvbi5sb2FkcygoZC8nbGludXgtZ2F0ZS1yZXN1bHRzLmpzb24nKS5yZWFkX3RleHQoKSkKICBhc3NlcnQgbWV0YVsnc3VjY2Vzc2Z1bCddIGFuZCBtZXRhWydmYWlsdXJlcyddPT1tZXRhWydlcnJvcnMnXT09MCBhbmQgbWV0YVsnbmF0aXZlQXBwbGVSdW50aW1lRXhlY3V0ZWQnXSBpcyBGYWxzZSBhbmQgbWV0YVsncm9vdGxlc3NQYWNrYWdlQnVpbHQnXSBpcyBUcnVlIGFuZCBtZXRhWydwYWNrYWdlVmVyaWZpZWQnXSBpcyBUcnVlCiAgdGFnPSd3ZWNoYXRidWJibGVsaXF1aWQtdjAuNy1mb3JtYWwtMjAyNjEyMTgtcjEnCiBlbHNlOnRhZz0nd2JsLTA3LWZvcm1hbC1mYWlsdXJlLScrb3MuZW52aXJvblsnR0lUSFVCX1JVTl9JRCddKyctJytvcy5lbnZpcm9uWydHSVRIVUJfUlVOX0FUVEVNUFQnXQogZmlsZXM9e30KIGZvciB4IGluIHBhdGhzOgogIG5hbWU9Y2Fub25pY2FsX25hbWUoeC5uYW1lKTthc3NlcnQgbmFtZSBub3QgaW4gZmlsZXMsJ0Fzc2V0IG5hbWUgY29sbGlzaW9uJwogIGZpbGVzW25hbWVdPXJlZCh4LnJlYWRfYnl0ZXMoKSkgaWYgeC5zdWZmaXg9PScubG9nJyBlbHNlIHgucmVhZF9ieXRlcygpCiBhc3NlcnQgZmlsZXMKIGZpbGVzWydTSEEyNTZTVU1TJ109Jycuam9pbihoYXNobGliLnNoYTI1Nih2KS5oZXhkaWdlc3QoKSsnICAnK2srJ1xuJyBmb3Igayx2IGluIHNvcnRlZChmaWxlcy5pdGVtcygpKSkuZW5jb2RlKCkKIGFic2VudChCQVNFKycvcmVsZWFzZXMvdGFncy8nK3RhZyk7YWJzZW50KEJBU0UrJy9naXQvcmVmL3RhZ3MvJyt0YWcpCiByPXJlcShCQVNFKycvcmVsZWFzZXMnLGpzb24uZHVtcHMoeyd0YWdfbmFtZSc6dGFnLCd0YXJnZXRfY29tbWl0aXNoJzpTSEEsJ25hbWUnOidXQkwgMC43IGZvcm1hbCByZWxlYXNlICcrbW9kZSwnYm9keSc6J1VidW50dSB4ODZfNjQgUm9vdGxlc3MgY3Jvc3MgYnVpbGQgb25seTsgQXBwbGUgcnVudGltZSBhbmQgZGV2aWNlIHRlc3RzIE5PVCBFWEVDVVRFRC4gSGlnaCByaXNrIHVuYm91bmRlZCBoZWlnaHQ6IG5vIGJhY2tpbmctbWVtb3J5IGNhcC4gUHJpdmF0ZSByZWRhY3RlZCBsb2dzIG9ubHkuIFNvdXJjZSBTSEEgJytTSEErJzsgd29ya2Zsb3cgU0hBICcrb3MuZW52aXJvblsnR0lUSFVCX1NIQSddKyc7IHJ1biAnK29zLmVudmlyb25bJ0dJVEhVQl9SVU5fSUQnXSwnZHJhZnQnOkZhbHNlLCdwcmVyZWxlYXNlJzpGYWxzZX0pLmVuY29kZSgpKQogYXNzZXJ0IHJbJ3RhcmdldF9jb21taXRpc2gnXT09U0hBIGFuZCBub3QgclsncHJlcmVsZWFzZSddIGFuZCBub3QgclsnYXNzZXRzJ10KIGZvciBuYW1lLGRhdGEgaW4gZmlsZXMuaXRlbXMoKToKICBhPXJlcShyWyd1cGxvYWRfdXJsJ10uc3BsaXQoJ3snKVswXSsnP25hbWU9Jyt1cmxsaWIucGFyc2UucXVvdGUobmFtZSxzYWZlPScnKSxkYXRhLCdhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0nKQogIGFzc2VydCBhWyduYW1lJ109PW5hbWUgYW5kIGFbJ3NpemUnXT09bGVuKGRhdGEpIGFuZCBhWydkaWdlc3QnXT09J3NoYTI1NjonK2hhc2hsaWIuc2hhMjU2KGRhdGEpLmhleGRpZ2VzdCgpCiBycj1yZXEoQkFTRSsnL3JlbGVhc2VzLycrc3RyKHJbJ2lkJ10pKTthc3NlcnQgcnJbJ3RhcmdldF9jb21taXRpc2gnXT09U0hBIGFuZCBub3QgcnJbJ3ByZXJlbGVhc2UnXSBhbmQge3hbJ25hbWUnXSBmb3IgeCBpbiByclsnYXNzZXRzJ119PT1zZXQoZmlsZXMpCiBmb3IgYSBpbiByclsnYXNzZXRzJ106CiAgZGF0YT1maWxlc1thWyduYW1lJ11dO2Fzc2VydCBhWydzaXplJ109PWxlbihkYXRhKSBhbmQgYVsnZGlnZXN0J109PSdzaGEyNTY6JytoYXNobGliLnNoYTI1NihkYXRhKS5oZXhkaWdlc3QoKQogcHJpbnQoJ1ByaXZhdGUgZm9ybWFsIFdCTCAwLjcgZXZpZGVuY2UgdXBsb2FkZWQ7IGFsbCBhc3NldCBuYW1lcywgc2l6ZXMgYW5kIFNIQTI1NiBkaWdlc3RzIHZlcmlmaWVkJykKaWYgX19uYW1lX189PSdfX21haW5fXyc6CiB0cnk6bWFpbigpCiBleGNlcHQgRXhjZXB0aW9uIGFzIGV4YzoKICBwcmludCgnUHJpdmF0ZSBmb3JtYWwgV0JMIDAuNyBkZWxpdmVyeSBmYWlsZWQ7ICcrdHlwZShleGMpLl9fbmFtZV9fKyc7IG5vIHNvdXJjZS9sb2cgZGV0YWlscyBlbWl0dGVkJykKICByYWlzZSBTeXN0ZW1FeGl0KDEpCg=='))"
+          export RUNNER_TEMP="$RUNNER_TEMP" SOURCE_SHA="$SOURCE_SHA" RELEASE_TOKEN="$RELEASE_TOKEN" SOURCE_READ_TOKEN="$SOURCE_READ_TOKEN" GITHUB_TOKEN="$GITHUB_TOKEN" DELIVERY_MODE=success
+          python3 workflow-helper/deliver.py
+      - name: Publish complete failed diagnostic privately
+        if: failure() && steps.initialize.outcome == 'success'
+        env: {DELIVERY_MODE: failure, SOURCE_SHA: "${{ inputs.source_sha }}", RELEASE_TOKEN: "${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}", SOURCE_READ_TOKEN: "${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}", GITHUB_TOKEN: "${{ github.token }}"}
+        run: |
+          mkdir -p workflow-helper
+          python3 -c "import base64,pathlib;pathlib.Path('workflow-helper/deliver.py').write_bytes(base64.b64decode('aW1wb3J0IGJhc2U2NCxoYXNobGliLGpzb24sb3MscGF0aGxpYixyZSx1cmxsaWIuZXJyb3IsdXJsbGliLnBhcnNlLHVybGxpYi5yZXF1ZXN0CkJBU0U9J2h0dHBzOi8vYXBpLmdpdGh1Yi5jb20vcmVwb3Mvc3RldmVudGFvaGIvZGViJwpUPXBhdGhsaWIuUGF0aChvcy5lbnZpcm9uWydSVU5ORVJfVEVNUCddKTtTSEE9b3MuZW52aXJvblsnU09VUkNFX1NIQSddO1RPS0VOPW9zLmVudmlyb25bJ1JFTEVBU0VfVE9LRU4nXTtSRUFEX1RPS0VOPW9zLmVudmlyb25bJ1NPVVJDRV9SRUFEX1RPS0VOJ10KSD17J0F1dGhvcml6YXRpb24nOidCZWFyZXIgJytUT0tFTiwnQWNjZXB0JzonYXBwbGljYXRpb24vdm5kLmdpdGh1Yitqc29uJywnVXNlci1BZ2VudCc6J3dibC1saW51eC1jaGF0b3Blbi1wZXJmLTA2NS0xJywnWC1HaXRIdWItQXBpLVZlcnNpb24nOicyMDIyLTExLTI4J30KY2xhc3MgTm9SZWRpcmVjdCh1cmxsaWIucmVxdWVzdC5IVFRQUmVkaXJlY3RIYW5kbGVyKToKIGRlZiByZWRpcmVjdF9yZXF1ZXN0KHNlbGYsKmEsKiprKTpyZXR1cm4gTm9uZQpPUD11cmxsaWIucmVxdWVzdC5idWlsZF9vcGVuZXIoTm9SZWRpcmVjdCkKZGVmIHJlcSh1cmwsZGF0YT1Ob25lLGN0eXBlPSdhcHBsaWNhdGlvbi9qc29uJyx0b2tlbj1Ob25lKToKIHU9dXJsbGliLnBhcnNlLnVybHNwbGl0KHVybCk7YXNzZXJ0IHUuc2NoZW1lPT0naHR0cHMnIGFuZCB1Lmhvc3RuYW1lIGluICgnYXBpLmdpdGh1Yi5jb20nLCd1cGxvYWRzLmdpdGh1Yi5jb20nKQogYXNzZXJ0IHUucGF0aD09Jy9yZXBvcy9zdGV2ZW50YW9oYi9kZWInIG9yIHUucGF0aC5zdGFydHN3aXRoKCcvcmVwb3Mvc3RldmVudGFvaGIvZGViLycpCiBoPWRpY3QoSCkKIGlmIHRva2VuOmhbJ0F1dGhvcml6YXRpb24nXT0nQmVhcmVyICcrdG9rZW4KIGlmIGRhdGEgaXMgbm90IE5vbmU6aFsnQ29udGVudC1UeXBlJ109Y3R5cGUKIHdpdGggT1Aub3Blbih1cmxsaWIucmVxdWVzdC5SZXF1ZXN0KHVybCxkYXRhPWRhdGEsaGVhZGVycz1oKSx0aW1lb3V0PTkwKSBhcyByOnJldHVybiBqc29uLmxvYWQocikKZGVmIGFic2VudCh1cmwpOgogdHJ5OnJlcSh1cmwsdG9rZW49UkVBRF9UT0tFTikKIGV4Y2VwdCB1cmxsaWIuZXJyb3IuSFRUUEVycm9yIGFzIGU6CiAgaWYgZS5jb2RlPT00MDQ6cmV0dXJuCiAgcmFpc2UKIHJhaXNlIEFzc2VydGlvbkVycm9yKCdFeGlzdGluZyByZWxlYXNlIG9yIHRhZzsgcmVmdXNpbmcgb3ZlcndyaXRlJykKZGVmIHJlZChiKToKIGZvciBrZXkgaW4gKCdSRUxFQVNFX1RPS0VOJywnU09VUkNFX1JFQURfVE9LRU4nLCdHSVRIVUJfVE9LRU4nKToKICB2PW9zLmVudmlyb24uZ2V0KGtleSwnJykKICBpZiB2OgogICBmb3IgeCBpbiAodi5lbmNvZGUoKSx1cmxsaWIucGFyc2UucXVvdGUodixzYWZlPScnKS5lbmNvZGUoKSxiYXNlNjQuYjY0ZW5jb2RlKHYuZW5jb2RlKCkpLGJhc2U2NC5iNjRlbmNvZGUoKCd4LWFjY2Vzcy10b2tlbjonK3YpLmVuY29kZSgpKSk6Yj1iLnJlcGxhY2UoeCxiJ1tSRURBQ1RFRF0nKQogcmV0dXJuIGIKZGVmIGNhbm9uaWNhbF9uYW1lKG5hbWUpOgogIyBHaXRIdWIgcmV3cml0ZXMgfiB0byAuOyBwcmUtY2Fub25pY2FsaXplIGJlZm9yZSBjaGVja3N1bXMvdXBsb2FkL2NvbXBhcmlzb24uCiBuYW1lPXJlLnN1YihyJ1teQS1aYS16MC05Ll8tXScsJy0nLG5hbWUucmVwbGFjZSgnficsJy4nKSkuc3RyaXAoJy4nKQogYXNzZXJ0IG5hbWUgYW5kIGxlbihuYW1lKTw9MjQwIGFuZCBuYW1lIG5vdCBpbiAoJy4nLCcuLicsJ1NIQTI1NlNVTVMnKQogcmV0dXJuIG5hbWUKZGVmIG1haW4oKToKIGFzc2VydCByZS5mdWxsbWF0Y2goJ1swLTlhLWZdezQwfScsU0hBKSBhbmQgcmVxKEJBU0UsdG9rZW49UkVBRF9UT0tFTilbJ3ByaXZhdGUnXSBpcyBUcnVlCiBtb2RlPW9zLmVudmlyb25bJ0RFTElWRVJZX01PREUnXTthc3NlcnQgbW9kZSBpbiAoJ3N1Y2Nlc3MnLCdmYWlsdXJlJykKIGxvZz1ULydwcml2YXRlLWJ1aWxkLmxvZyc7YXNzZXJ0IGxvZy5pc19maWxlKCkgYW5kIGxvZy5zdGF0KCkuc3Rfc2l6ZT4wCiBwYXRocz1bbG9nXTtzdWI9VC8ncHJpdmF0ZS1zdWJwcm9jZXNzLmxvZycKIGlmIHN1Yi5pc19maWxlKCkgYW5kIHN1Yi5zdGF0KCkuc3Rfc2l6ZTpwYXRocy5hcHBlbmQoc3ViKQogaWYgbW9kZT09J3N1Y2Nlc3MnOgogIGQ9VC8nd2JsLWxpbnV4LWV2aWRlbmNlJzthc3NlcnQgZC5pc19kaXIoKTtwYXRocys9c29ydGVkKHggZm9yIHggaW4gZC5pdGVyZGlyKCkgaWYgeC5pc19maWxlKCkpCiAgYXNzZXJ0IGFueSh4LnN1ZmZpeD09Jy5kZWInIGZvciB4IGluIHBhdGhzKQogIG1ldGE9anNvbi5sb2FkcygoZC8nbGludXgtZ2F0ZS1yZXN1bHRzLmpzb24nKS5yZWFkX3RleHQoKSkKICBhc3NlcnQgbWV0YVsnc3VjY2Vzc2Z1bCddIGFuZCBtZXRhWydmYWlsdXJlcyddPT1tZXRhWydlcnJvcnMnXT09MCBhbmQgbWV0YVsnbmF0aXZlQXBwbGVSdW50aW1lRXhlY3V0ZWQnXSBpcyBGYWxzZSBhbmQgbWV0YVsncm9vdGxlc3NQYWNrYWdlQnVpbHQnXSBpcyBUcnVlIGFuZCBtZXRhWydwYWNrYWdlVmVyaWZpZWQnXSBpcyBUcnVlCiAgdGFnPSd3ZWNoYXRidWJibGVsaXF1aWQtdjAuNy1mb3JtYWwtMjAyNjEyMTgtcjEnCiBlbHNlOnRhZz0nd2JsLTA3LWZvcm1hbC1mYWlsdXJlLScrb3MuZW52aXJvblsnR0lUSFVCX1JVTl9JRCddKyctJytvcy5lbnZpcm9uWydHSVRIVUJfUlVOX0FUVEVNUFQnXQogZmlsZXM9e30KIGZvciB4IGluIHBhdGhzOgogIG5hbWU9Y2Fub25pY2FsX25hbWUoeC5uYW1lKTthc3NlcnQgbmFtZSBub3QgaW4gZmlsZXMsJ0Fzc2V0IG5hbWUgY29sbGlzaW9uJwogIGZpbGVzW25hbWVdPXJlZCh4LnJlYWRfYnl0ZXMoKSkgaWYgeC5zdWZmaXg9PScubG9nJyBlbHNlIHgucmVhZF9ieXRlcygpCiBhc3NlcnQgZmlsZXMKIGZpbGVzWydTSEEyNTZTVU1TJ109Jycuam9pbihoYXNobGliLnNoYTI1Nih2KS5oZXhkaWdlc3QoKSsnICAnK2srJ1xuJyBmb3Igayx2IGluIHNvcnRlZChmaWxlcy5pdGVtcygpKSkuZW5jb2RlKCkKIGFic2VudChCQVNFKycvcmVsZWFzZXMvdGFncy8nK3RhZyk7YWJzZW50KEJBU0UrJy9naXQvcmVmL3RhZ3MvJyt0YWcpCiByPXJlcShCQVNFKycvcmVsZWFzZXMnLGpzb24uZHVtcHMoeyd0YWdfbmFtZSc6dGFnLCd0YXJnZXRfY29tbWl0aXNoJzpTSEEsJ25hbWUnOidXQkwgMC43IGZvcm1hbCByZWxlYXNlICcrbW9kZSwnYm9keSc6J1VidW50dSB4ODZfNjQgUm9vdGxlc3MgY3Jvc3MgYnVpbGQgb25seTsgQXBwbGUgcnVudGltZSBhbmQgZGV2aWNlIHRlc3RzIE5PVCBFWEVDVVRFRC4gSGlnaCByaXNrIHVuYm91bmRlZCBoZWlnaHQ6IG5vIGJhY2tpbmctbWVtb3J5IGNhcC4gUHJpdmF0ZSByZWRhY3RlZCBsb2dzIG9ubHkuIFNvdXJjZSBTSEEgJytTSEErJzsgd29ya2Zsb3cgU0hBICcrb3MuZW52aXJvblsnR0lUSFVCX1NIQSddKyc7IHJ1biAnK29zLmVudmlyb25bJ0dJVEhVQl9SVU5fSUQnXSwnZHJhZnQnOkZhbHNlLCdwcmVyZWxlYXNlJzpGYWxzZX0pLmVuY29kZSgpKQogYXNzZXJ0IHJbJ3RhcmdldF9jb21taXRpc2gnXT09U0hBIGFuZCBub3QgclsncHJlcmVsZWFzZSddIGFuZCBub3QgclsnYXNzZXRzJ10KIGZvciBuYW1lLGRhdGEgaW4gZmlsZXMuaXRlbXMoKToKICBhPXJlcShyWyd1cGxvYWRfdXJsJ10uc3BsaXQoJ3snKVswXSsnP25hbWU9Jyt1cmxsaWIucGFyc2UucXVvdGUobmFtZSxzYWZlPScnKSxkYXRhLCdhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0nKQogIGFzc2VydCBhWyduYW1lJ109PW5hbWUgYW5kIGFbJ3NpemUnXT09bGVuKGRhdGEpIGFuZCBhWydkaWdlc3QnXT09J3NoYTI1NjonK2hhc2hsaWIuc2hhMjU2KGRhdGEpLmhleGRpZ2VzdCgpCiBycj1yZXEoQkFTRSsnL3JlbGVhc2VzLycrc3RyKHJbJ2lkJ10pKTthc3NlcnQgcnJbJ3RhcmdldF9jb21taXRpc2gnXT09U0hBIGFuZCBub3QgcnJbJ3ByZXJlbGVhc2UnXSBhbmQge3hbJ25hbWUnXSBmb3IgeCBpbiByclsnYXNzZXRzJ119PT1zZXQoZmlsZXMpCiBmb3IgYSBpbiByclsnYXNzZXRzJ106CiAgZGF0YT1maWxlc1thWyduYW1lJ11dO2Fzc2VydCBhWydzaXplJ109PWxlbihkYXRhKSBhbmQgYVsnZGlnZXN0J109PSdzaGEyNTY6JytoYXNobGliLnNoYTI1NihkYXRhKS5oZXhkaWdlc3QoKQogcHJpbnQoJ1ByaXZhdGUgZm9ybWFsIFdCTCAwLjcgZXZpZGVuY2UgdXBsb2FkZWQ7IGFsbCBhc3NldCBuYW1lcywgc2l6ZXMgYW5kIFNIQTI1NiBkaWdlc3RzIHZlcmlmaWVkJykKaWYgX19uYW1lX189PSdfX21haW5fXyc6CiB0cnk6bWFpbigpCiBleGNlcHQgRXhjZXB0aW9uIGFzIGV4YzoKICBwcmludCgnUHJpdmF0ZSBmb3JtYWwgV0JMIDAuNyBkZWxpdmVyeSBmYWlsZWQ7ICcrdHlwZShleGMpLl9fbmFtZV9fKyc7IG5vIHNvdXJjZS9sb2cgZGV0YWlscyBlbWl0dGVkJykKICByYWlzZSBTeXN0ZW1FeGl0KDEpCg=='))"
+          export RUNNER_TEMP="$RUNNER_TEMP" SOURCE_SHA="$SOURCE_SHA" RELEASE_TOKEN="$RELEASE_TOKEN" SOURCE_READ_TOKEN="$SOURCE_READ_TOKEN" GITHUB_TOKEN="$GITHUB_TOKEN" DELIVERY_MODE=failure
+          python3 workflow-helper/deliver.py
+
