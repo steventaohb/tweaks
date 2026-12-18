@@ -49,7 +49,7 @@ jobs:
             python3 --version
             getconf GNU_LIBC_VERSION
             sudo apt-get update
-            sudo apt-get install -y bash build-essential ca-certificates curl fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev
+            sudo apt-get install -y bash build-essential ca-certificates curl fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev clang
             mkdir -p "$THEOS"
             git clone --filter=blob:none https://github.com/roothide/theos.git "$THEOS"
             git -C "$THEOS" checkout 3ac89c984ec652fd16bcd91b33ae16de45ce76fa
@@ -96,7 +96,17 @@ jobs:
             export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk"
             mkdir -p "$RUNNER_TEMP/linux-host-bin"
             ln -sf /usr/bin/gcc "$RUNNER_TEMP/linux-host-bin/cc"
-            ln -sf "$THEOS/toolchain/linux/iphone/bin/clang" "$RUNNER_TEMP/linux-host-bin/clang-19"
+            cat >"$RUNNER_TEMP/linux-host-bin/clang-19" <<'HOSTCLANG'
+          #!/bin/bash
+          set -euo pipefail
+          for argument in "$@"; do
+            case "$argument" in
+              -target|-isysroot|-fsyntax-only) exec "$THEOS/toolchain/linux/iphone/bin/clang" "$@" ;;
+            esac
+          done
+          exec /usr/bin/clang -B/usr/bin "$@"
+          HOSTCLANG
+            chmod 755 "$RUNNER_TEMP/linux-host-bin/clang-19"
             export PATH="$RUNNER_TEMP/linux-host-bin:$THEOS/bin:/usr/bin:/bin:$PATH"
             # All fixture declarations are frozen in the source commit.
             export RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
