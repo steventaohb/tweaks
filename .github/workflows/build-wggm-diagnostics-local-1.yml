@@ -138,7 +138,7 @@ jobs:
           printf 'PASS: 60 tests; strict WBL SDK syntax arm64 + arm64e; no macOS fixture/runtime/device test\n' >"$RUNNER_TEMP/wggm-evidence/verification-report-diagnostics-local-1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
           python3 - <<'PYREPORT'
           import json,os,pathlib
-          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'wggm-evidence/verification-report-diagnostics-local-1-'+os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT']+'.json'
+          p=pathlib.Path(os.environ['RUNNER_TEMP']) / ('wggm-evidence/verification-report-diagnostics-local-1-'+os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT']+'.json')
           p.write_text(json.dumps({'candidate':'wggm-0.1-diagnostics-local-1','tests':60,'strictSDK':['arm64','arm64e'],'sdk':'16.4','notificationFilteringImplemented':False,'notificationHook':'not-implemented','manualCopyDisplayedSnapshotOnly':True,'fileExportImplemented':False,'macOSFixturesExecuted':False,'nativeAppleRuntimeExecuted':False,'deviceTested':False},indent=2)+'\n')
           PYREPORT
       - name: Build only Rootless deb and verify exact package contract
@@ -157,7 +157,7 @@ jobs:
           deb=pathlib.Path(sys.argv[1])
           with tempfile.TemporaryDirectory() as d:
             subprocess.run(['dpkg-deb','-x',str(deb),d],check=True); root=pathlib.Path(d); base=root/'var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatGroupGlobalMute'
-            assert {str(x.relative_to(root)) for x in root.rglob('*') if x.is_file()} == {str(base.relative_to(root))+'.dylib',str(base.relative_to(root))+'.plist'}
+            assert {str(x.relative_to(root)) for x in root.rglob('*') if x.is_file()} == {'var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatGroupGlobalMute.dylib','var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatGroupGlobalMute.plist'}
             assert plistlib.loads((base.with_suffix('.plist')).read_bytes())['Filter']=={'Bundles':['com.apple.UIKit'],'Classes':['CAppViewControllerManager']}
             binary_path=base.with_suffix('.dylib'); binary=binary_path.read_bytes()
             assert set(subprocess.check_output(['lipo','-archs',str(binary_path)],text=True).split()) == {'arm64','arm64e'}
@@ -176,7 +176,7 @@ jobs:
           git -C .. archive --format=zip --output="$RUNNER_TEMP/wggm-evidence/wggm-0.1-diagnostics-local-1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip" HEAD wechatgroupglobalmute
           python3 - <<'PYIDENTITY'
           import os,pathlib
-          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'wggm-evidence/BUILD-IDENTITY.txt'
+          p=pathlib.Path(os.environ['RUNNER_TEMP']) / 'wggm-evidence/BUILD-IDENTITY.txt'
           p.write_text('candidate=wggm-0.1-diagnostics-local-1\nversion=0.1\nsource_sha='+os.environ['SOURCE_SHA']+'\nrun_id='+os.environ['GITHUB_RUN_ID']+'\nrun_attempt='+os.environ['GITHUB_RUN_ATTEMPT']+'\nrunner=ubuntu-24.04-x86_64\npackage_scheme=rootless\npackage_architecture=iphoneos-arm64\nslices=arm64,arm64e\nsdk=iphoneos16.4\nmacOS_fixtures=NOT_EXECUTED\nApple_runtime=NOT_EXECUTED\ndevice_tested=false\nnotification_filtering_implemented=false\nmanual_copy_displayed_snapshot_only=true\nfile_export_implemented=false\npromotion=false\nin_place_replacement=false\n')
           PYIDENTITY
       - name: Prepare and privately publish immutable prerelease assets
