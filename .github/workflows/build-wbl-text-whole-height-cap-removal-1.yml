@@ -2,7 +2,7 @@ name: Private WBL 0.6 whole-height cap removal isolated test revision 1
 on:
   workflow_dispatch:
     inputs:
-      source_sha: {description: exact source commit, required: true, type: string, default: c220a94a074b2cb020c291fc29328e5ec6e15248}
+      source_sha: {description: exact source commit, required: true, type: string, default: 9a6f10403aa0b89bf789f1e8ea707ead6aa70459}
       confirm_linux_quota: {description: acknowledge one Ubuntu Actions run, required: true, type: boolean, default: false}
 permissions: {contents: read}
 concurrency: {group: wbl-linux-0.6-text-whole-height-cap-removal-1, cancel-in-progress: false}
@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 90
     env:
       SOURCE_SHA: ${{ inputs.source_sha }}
-      EXPECTED_SOURCE_SHA: c220a94a074b2cb020c291fc29328e5ec6e15248
+      EXPECTED_SOURCE_SHA: 9a6f10403aa0b89bf789f1e8ea707ead6aa70459
       CONFIRM_LINUX_QUOTA: ${{ inputs.confirm_linux_quota }}
       THEOS: ${{ github.workspace }}/theos
       APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
