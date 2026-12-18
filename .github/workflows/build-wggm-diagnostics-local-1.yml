@@ -85,7 +85,7 @@ jobs:
             test "$(uname -s)" = Linux; test "$(uname -m)" = x86_64
             python3 --version; getconf GNU_LIBC_VERSION
             sudo apt-get update
-            sudo apt-get install -y bash build-essential ca-certificates curl fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev
+            sudo apt-get install -y bash build-essential ca-certificates curl clang-19 fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev
             mkdir -p "$THEOS"
             git clone --filter=blob:none https://github.com/roothide/theos.git "$THEOS"
             git -C "$THEOS" checkout 3ac89c984ec652fd16bcd91b33ae16de45ce76fa
