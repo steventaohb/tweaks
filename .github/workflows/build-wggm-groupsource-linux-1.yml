@@ -1,0 +1,232 @@
+# Private WGGm 0.1 cross-build; mirror stays inert, run only in minispro-1/tweaks.
+name: Private WGGm 0.1 groupsource-build-1 Linux
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha: {description: Reviewed private source full 40-character SHA, required: true, type: string}
+      confirm_linux_quota: {description: Acknowledge one Ubuntu run, required: true, type: boolean, default: false}
+permissions: {contents: read}
+concurrency: {group: wggm-anchor-linux-1, cancel-in-progress: false}
+defaults:
+  run: {shell: bash}
+jobs:
+  build:
+    # Mirror stays inert until its owner/repo guard is separately reviewed.
+    if: github.repository == 'minispro-1/tweaks' && github.actor == 'minispro-1' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.confirm_linux_quota == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      # Set this repository variable to the reviewed final source SHA before use.
+      APPROVED_SOURCE_SHA: ${{ vars.WGGM_GROUPSOURCE_BUILD_1_SOURCE_SHA }}
+      THEOS: ${{ github.workspace }}/theos
+      APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
+    steps:
+      - name: Initialize private diagnostics and source approval gate
+        id: initialize
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/wggm-evidence"
+          printf 'WGGm read-only group-source candidate; Apple runtime and device tests NOT EXECUTED\n' >"$RUNNER_TEMP/private-build.log"
+          exec >>"$RUNNER_TEMP/private-build.log" 2>&1
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$SOURCE_SHA" = "$APPROVED_SOURCE_SHA"
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+      - name: Checkout approved private source without credential persistence
+        env:
+          SOURCE_READ_TOKEN: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          exec >>"$RUNNER_TEMP/private-build.log" 2>&1
+          python3 - <<'PY'
+          import base64,json,os,pathlib,subprocess,urllib.request
+          token=os.environ['SOURCE_READ_TOKEN'];assert token
+          req=urllib.request.Request('https://api.github.com/repos/steventaohb/deb',headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json'})
+          with urllib.request.urlopen(req,timeout=45) as r: assert json.load(r)['private'] is True
+          p=pathlib.Path('private-source');p.mkdir()
+          subprocess.run(['git','init',str(p)],check=True)
+          e=os.environ.copy()
+          e.update(GIT_TERMINAL_PROMPT='0',GIT_CONFIG_COUNT='1',GIT_CONFIG_KEY_0='http.https://github.com/.extraheader',GIT_CONFIG_VALUE_0='AUTHORIZATION: basic '+base64.b64encode(('x-access-token:'+token).encode()).decode())
+          subprocess.run(['git','-C',str(p),'fetch','--depth=1','https://github.com/steventaohb/deb.git',os.environ['SOURCE_SHA']],env=e,check=True)
+          subprocess.run(['git','-C',str(p),'checkout','--detach','FETCH_HEAD'],check=True)
+          assert subprocess.check_output(['git','-C',str(p),'rev-parse','HEAD'],text=True).strip()==os.environ['SOURCE_SHA']
+          PY
+      - name: Install pinned Ubuntu Theos cross toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/private-build.log"
+          set +e
+          (
+            set -euo pipefail
+            test "$(uname -s)" = Linux
+            test "$(uname -m)" = x86_64
+            python3 --version
+            getconf GNU_LIBC_VERSION
+            sudo apt-get update
+            sudo apt-get install -y bash build-essential ca-certificates curl fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev
+            mkdir -p "$THEOS"
+            git clone --filter=blob:none https://github.com/roothide/theos.git "$THEOS"
+            git -C "$THEOS" checkout 3ac89c984ec652fd16bcd91b33ae16de45ce76fa
+            git -C "$THEOS" -c protocol.file.allow=always submodule update --init --recursive
+            test -x "$THEOS/vendor/dm.pl/dm.pl"
+            mkdir -p "$THEOS/toolchain"
+            curl -fL --retry 3 'https://github.com/L1ghtmann/llvm-project/releases/download/main-update_3-eabca92/iOSToolchain-x86_64.tar.xz' -o "$RUNNER_TEMP/ios-toolchain.tar.xz"
+            printf '%s  %s\n' 'cc9fbc7f8a3f9336f926cd4fb7cc2233a17b2ba40504cc8c0ff3211bd9df27e3' "$RUNNER_TEMP/ios-toolchain.tar.xz" | sha256sum -c -
+            tar -xJf "$RUNNER_TEMP/ios-toolchain.tar.xz" -C "$THEOS/toolchain"
+            git clone --filter=blob:none https://github.com/theos/sdks.git "$RUNNER_TEMP/theos-sdks"
+            git -C "$RUNNER_TEMP/theos-sdks" checkout 0222fd5413cf4b9af096f37b4621afa2688572f7
+            test -d "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk"
+            cp -a "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/"
+            export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
+            test -x "$THEOS/toolchain/linux/iphone/bin/clang"
+            for tool in clang; do command -v "$tool"; done
+            for tool in otool strip ldid ld; do test -x "$THEOS/toolchain/linux/iphone/bin/$tool"; done
+            test -x "$THEOS/toolchain/linux/iphone/bin/lipo" || test -x "$THEOS/toolchain/linux/iphone/bin/llvm-lipo"
+            clang --version
+            python3 - <<'PYTHEOS'
+          import os,plistlib,pathlib
+          sdk=pathlib.Path(os.environ['THEOS'])/'sdks/iPhoneOS16.5.sdk'
+          d=plistlib.loads((sdk/'SDKSettings.plist').read_bytes())
+          assert d.get('Version')=='16.4' and d.get('CanonicalName')=='iphoneos16.4',d
+          link=pathlib.Path(os.environ['THEOS'])/'sdks/iPhoneOS16.4.sdk'
+          assert not link.exists();link.symlink_to(sdk,target_is_directory=True)
+          PYTHEOS
+          ) >>"$LOG" 2>&1
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ]; then echo 'Linux toolchain setup failed; details private.'; exit 1; fi
+      - name: Run static source tests and strict dual-architecture SDK syntax
+        run: |
+          set -euo pipefail
+          exec >>"$RUNNER_TEMP/private-build.log" 2>&1
+          export PATH="/usr/bin:/bin:$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
+          export PYTHONDONTWRITEBYTECODE=1
+          cd private-source/wechatgroupglobalmute
+          python3 - <<'PY'
+          import importlib.util,json,os,pathlib,unittest
+          suite=unittest.defaultTestLoader.discover('tests',pattern='test_*.py')
+          count=suite.countTestCases();assert count==49,'Missing reviewed test coverage'
+          with open(os.environ['RUNNER_TEMP']+'/wggm-evidence/static-tests.log','w') as log:
+              r=unittest.TextTestRunner(stream=log,verbosity=2).run(suite)
+          data={'kind':'source-contract-plus-compiled-C-policy','testsRun':r.testsRun,'failures':len(r.failures),'errors':len(r.errors),'skipped':len(r.skipped),'successful':r.wasSuccessful(),'macOSFixturesExecuted':False,'nativeAppleRuntimeExecuted':False,'deviceTested':False,'notificationFilteringImplemented':False,'sourceSHA':os.environ['SOURCE_SHA']}
+          pathlib.Path(os.environ['RUNNER_TEMP']+'/wggm-evidence/test-results.json').write_text(json.dumps(data,indent=2)+'\n')
+          assert r.wasSuccessful() and r.testsRun==count and not r.skipped
+          PY
+          version="$(python3 -c "from pathlib import Path; print(next(x.split(':',1)[1].strip() for x in Path('control').read_text().splitlines() if x.startswith('Version:')))")"
+          test "$version" = 0.1
+          for arch in arm64 arm64e; do
+            for src in Hooks/*.m Sources/*.m; do
+              "$THEOS/toolchain/linux/iphone/bin/clang" -target "${arch}-apple-ios15.0" \
+                -isysroot "$THEOS/sdks/iPhoneOS16.5.sdk" -fsyntax-only \
+                -fobjc-arc -fblocks -fobjc-exceptions -fexceptions -Wall -Wextra -Werror -Wno-unused-parameter \
+                -IHeaders -ISources -I"$THEOS/include" -I"$THEOS/vendor/include" \
+                -D__THEOS__=1 -DTHEOS_PACKAGE_SCHEME_ROOTLESS=1 \
+                "-DRASCAL_WECHATGROUPGLOBALMUTE_VERSION=\"$version\"" \
+                -include Sources/RascalWeChatGroupGlobalMuteEntryConfig.h "$src"
+            done
+          done
+          printf 'PASS strict -Werror syntax arm64 + arm64e; no runtime executed\n' >"$RUNNER_TEMP/wggm-evidence/sdk-syntax.log"
+      - name: Build Rootless and verify exact deb contents and architectures
+        run: |
+          set -euo pipefail
+          exec >>"$RUNNER_TEMP/private-build.log" 2>&1
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
+          # A subprocess cannot see a shell alias: provide an executable PATH alias if needed.
+          if ! command -v lipo >/dev/null; then
+            mkdir -p "$RUNNER_TEMP/wggm-bin"
+            test -x "$THEOS/toolchain/linux/iphone/bin/llvm-lipo"
+            ln -s "$THEOS/toolchain/linux/iphone/bin/llvm-lipo" "$RUNNER_TEMP/wggm-bin/lipo"
+            export PATH="$RUNNER_TEMP/wggm-bin:$PATH"
+          fi
+          cd private-source/wechatgroupglobalmute
+          make clean THEOS_PACKAGE_SCHEME=rootless
+          make package THEOS_PACKAGE_SCHEME=rootless
+          mapfile -t debs < <(rg --files packages -g '*.deb')
+          test "${#debs[@]}" -eq 1
+          python3 tests/verify_package.py "${debs[0]}" >"$RUNNER_TEMP/wggm-evidence/package-verification.log" 2>&1
+          python3 - <<'PYBINARY'
+          import pathlib,os,subprocess,tempfile,struct
+          debs=list(pathlib.Path('packages').glob('*.deb'));assert len(debs)==1
+          with tempfile.TemporaryDirectory() as d:
+              subprocess.run(['dpkg-deb','-x',str(debs[0]),d],check=True)
+              binary=pathlib.Path(d)/'var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatGroupGlobalMute.dylib'
+              b=binary.read_bytes();magic,n=struct.unpack_from('>II',b);assert magic==0xcafebabe and n==2
+              for i in range(n):
+                  cpu,sub,off,size,alignment=struct.unpack_from('>IIIII',b,8+20*i);chunk=b[off:off+size]
+                  for name in ('RascalWeChatGroupGlobalMuteSettingsController','RascalWeChatGroupGlobalMuteGroupListController','RascalWeChatGroupGlobalMuteGroupSource','MMServiceWrapper','CAppViewControllerManager'):
+                      assert name.encode() in chunk,name
+                  assert b'shouldMuteLocalAlert' not in chunk,'pure policy must not be installed'
+          PYBINARY
+          cp "${debs[0]}" "$RUNNER_TEMP/wggm-evidence/"
+          dpkg-deb -x "${debs[0]}" "$RUNNER_TEMP/wggm-package"
+          cp "$RUNNER_TEMP/wggm-package/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatGroupGlobalMute.dylib" "$RUNNER_TEMP/wggm-evidence/"
+          git -C .. diff --exit-code HEAD -- wechatgroupglobalmute
+          git -C .. archive --format=zip --output="$RUNNER_TEMP/wggm-evidence/WeChatGroupGlobalMute-0.1-groupsource-build-1-source.zip" HEAD wechatgroupglobalmute
+          printf 'source_sha=%s\nworkflow_sha=%s\nrun_id=%s\nrunner=ubuntu-24.04-x86_64\npackage=Rootless-iphoneos-arm64\nslices=arm64,arm64e\nSDK_path=16.5; SDK_metadata=16.4\nApple_runtime=NOT_EXECUTED\nmacOS_fixtures=NOT_EXECUTED\ndevice_tested=false\nnotification_filtering=NOT_IMPLEMENTED\n' "$SOURCE_SHA" "$GITHUB_SHA" "$GITHUB_RUN_ID" >"$RUNNER_TEMP/wggm-evidence/BUILD-IDENTITY.txt"
+      - name: Deliver evidence or failure logs only to private prerelease
+        if: ${{ !cancelled() && steps.initialize.outcome == 'success' }}
+        env:
+          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          SOURCE_READ_TOKEN: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          BUILD_OUTCOME: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          # Never echo an exception body, compiler output, or source into public Actions logs.
+          if ! python3 - >"$RUNNER_TEMP/private-delivery.log" 2>&1 <<'PY'
+          import base64,hashlib,json,os,pathlib,urllib.parse,urllib.request
+          T=pathlib.Path(os.environ['RUNNER_TEMP']);SHA=os.environ['SOURCE_SHA']
+          BASE='https://api.github.com/repos/steventaohb/deb'
+          token=os.environ['RELEASE_TOKEN'];assert token
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect)
+          def api(url,data=None,ctype='application/json',method=None):
+              u=urllib.parse.urlsplit(url)
+              assert u.scheme=='https' and u.hostname in {'api.github.com','uploads.github.com'}
+              assert u.path=='/repos/steventaohb/deb' or u.path.startswith('/repos/steventaohb/deb/')
+              h={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'wggm-private-linux-anchor-1'}
+              if data is not None:h['Content-Type']=ctype
+              with opener.open(urllib.request.Request(url,data=data,headers=h,method=method),timeout=120) as r:return json.load(r)
+          assert api(BASE)['private'] is True
+          success=os.environ['BUILD_OUTCOME']=='success'
+          d=T/'wggm-evidence'
+          files={p.name:p.read_bytes() for p in d.iterdir() if p.is_file()} if success else {p.name:p.read_bytes() for p in d.iterdir() if p.name in {'static-tests.log','test-results.json','sdk-syntax.log','package-verification.log'}}
+          if success:
+              result=json.loads(files['test-results.json']);assert result['successful'] and result['testsRun']==49 and not result['skipped']
+              assert all(any(n.endswith(suffix) for n in files) for suffix in ('.deb','.dylib','-source.zip'))
+          files['private-build.log']=(T/'private-build.log').read_bytes()
+          def redact(b):
+              for key in ('RELEASE_TOKEN','SOURCE_READ_TOKEN'):
+                  v=os.environ.get(key,'')
+                  if v:
+                      for x in (v.encode(),urllib.parse.quote(v,safe='').encode(),base64.b64encode(v.encode()),base64.b64encode(('x-access-token:'+v).encode())):b=b.replace(x,b'[REDACTED]')
+              return b
+          files={n:(redact(b) if n.endswith('.log') else b) for n,b in files.items()}
+          files['SHA256SUMS']=''.join(hashlib.sha256(b).hexdigest()+'  '+n+'\n' for n,b in sorted(files.items())).encode()
+          suffix='groupsource-build-1-'+os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT']
+          tag='wechatgroupglobalmute-v0.1-'+suffix+('' if success else '-failed')
+          payload={'tag_name':tag,'target_commitish':SHA,'name':'WeChatGroupGlobalMute 0.1 '+suffix+('' if success else ' FAILED'),'draft':True,'prerelease':True,'body':'Private Ubuntu cross-build evidence only. '+('49 source-contract/C-policy tests, strict arm64/arm64e SDK syntax and Rootless package verification passed. Local group cache is bounded/partial, runtime ivar slide not device-verified. All effect switches disabled. ' if success else 'Build failed: logs only; no package qualification. ')+'No macOS fixtures, Apple runtime or device tests executed. Notification filtering is NOT implemented. Source SHA: '+SHA}
+          release=api(BASE+'/releases',json.dumps(payload).encode())
+          assert release['draft'] and release['prerelease'] and release['target_commitish']==SHA
+          for name,data in sorted(files.items()):
+              a=api(release['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(name,safe=''),data,'application/octet-stream')
+              assert a['size']==len(data) and a.get('digest')=='sha256:'+hashlib.sha256(data).hexdigest()
+          check=api(BASE+'/releases/'+str(release['id']))
+          assert {x['name'] for x in check['assets']}==set(files)
+          assert api(BASE)['private'] is True
+          done=api(BASE+'/releases/'+str(release['id']),json.dumps({'draft':False,'prerelease':True}).encode(),method='PATCH')
+          assert done['prerelease'] and not done['draft']
+          PY
+          then
+            echo 'Private delivery failed; no public diagnostic details emitted. Inspect private draft release if created.'
+            exit 1
+          fi
+          echo 'Evidence delivered to verified private prerelease only; no public artifacts.'
+      - name: Remove temporary private source and diagnostics
+        if: always()
+        run: |
+          rm -rf private-source "$RUNNER_TEMP/wggm-package" "$RUNNER_TEMP/wggm-evidence"
+          rm -f "$RUNNER_TEMP/private-build.log" "$RUNNER_TEMP/private-delivery.log"
