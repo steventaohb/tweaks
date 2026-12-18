@@ -2,18 +2,18 @@ name: Private WBL 0.7 formal release
 on:
   workflow_dispatch:
     inputs:
-      source_sha: {description: exact source commit, required: true, type: string, default: 7200795fc538dc8b00defe1496439e7aa081f1f9}
+      source_sha: {description: exact source commit, required: true, type: string, default: 7d5144330b0321ce2141ccb8cd41c8035e7f97e3}
       confirm_linux_quota: {description: acknowledge one Ubuntu Actions run, required: true, type: boolean, default: false}
 permissions: {contents: read}
 concurrency: {group: wbl-linux-0.7-formal-20261218-r1, cancel-in-progress: false}
 jobs:
   build:
-    if: (github.repository == 'minispro-1/tweaks' || github.repository == 'steventaohb/tweaks') && github.actor == github.repository_owner && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.confirm_linux_quota == true && inputs.source_sha == '7200795fc538dc8b00defe1496439e7aa081f1f9'
+    if: (github.repository == 'minispro-1/tweaks' || github.repository == 'steventaohb/tweaks') && github.actor == github.repository_owner && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.confirm_linux_quota == true && inputs.source_sha == '7d5144330b0321ce2141ccb8cd41c8035e7f97e3'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       SOURCE_SHA: ${{ inputs.source_sha }}
-      EXPECTED_SOURCE_SHA: 7200795fc538dc8b00defe1496439e7aa081f1f9
+      EXPECTED_SOURCE_SHA: 7d5144330b0321ce2141ccb8cd41c8035e7f97e3
       CONFIRM_LINUX_QUOTA: ${{ inputs.confirm_linux_quota }}
       THEOS: ${{ github.workspace }}/theos
       APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
