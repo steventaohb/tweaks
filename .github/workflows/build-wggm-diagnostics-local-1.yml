@@ -103,15 +103,9 @@ jobs:
             test -x "$THEOS/toolchain/linux/iphone/bin/clang"
             for tool in otool strip ldid ld; do test -x "$THEOS/toolchain/linux/iphone/bin/$tool"; done
             test -x "$THEOS/toolchain/linux/iphone/bin/lipo" || test -x "$THEOS/toolchain/linux/iphone/bin/llvm-lipo"
-            python3 - <<'PYTHEOS'
-          import os,plistlib,pathlib
-          sdk=pathlib.Path(os.environ['THEOS'])/'sdks/iPhoneOS16.5.sdk'; d=plistlib.loads((sdk/'SDKSettings.plist').read_bytes())
-          print('SDK_SETTINGS_VERSION',d.get('Version'),'CANONICAL',d.get('CanonicalName'))
-          assert d.get('Version')=='16.4' and d.get('CanonicalName')=='iphoneos16.4',d
-          # Theos uses the pinned directory name iPhoneOS16.5.sdk; its
-          # SDKSettings metadata is truthfully checked as 16.4 above.
-          # Do not overwrite any toolchain-provided compatibility alias.
-          PYTHEOS
+            SDK_SETTINGS=$(python3 -c 'import os,plistlib; d=plistlib.loads(open(os.path.join(os.environ["THEOS"],"sdks/iPhoneOS16.5.sdk","SDKSettings.plist"),"rb").read()); print(d.get("Version"),d.get("CanonicalName"))')
+          printf 'SDK_SETTINGS=%s\n' "$SDK_SETTINGS" >>"$LOG"
+          test "$SDK_SETTINGS" = '16.4 iphoneos16.4'
           ) >>"$LOG" 2>&1
       - name: Run exactly 60 local tests and strict two-architecture syntax
         run: |
