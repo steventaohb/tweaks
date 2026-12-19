@@ -99,7 +99,7 @@ jobs:
           cd "$RUNNER_TEMP/dylib-only"
           sha256sum RascalWeChatBubbleLiquid-0.7.2-r5.dylib > SHA256.txt
       - name: Upload only dylib and provenance
-        uses: actions/upload-artifact@ea4a8f8b615f5b8c9bd526fd8f791bf7a0071ce0
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: WBL-0.7.2-r5-dylib-only
           path: ${{ runner.temp }}/dylib-only/
