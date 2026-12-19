@@ -70,7 +70,7 @@ jobs:
           cd private-source/wechatbubbleliquid
           make clean THEOS_PACKAGE_SCHEME=rootless
           printf '%s' 'wbl-0.7.2-voice-file-auto-material-r5' > "$RUNNER_TEMP/wbl-build-marker"
-          make all THEOS_PACKAGE_SCHEME=rootless TARGET_CODESIGN= RascalWeChatBubbleLiquid_LDFLAGS="-Wl,-sectcreate,__DATA,__wblbuild,$RUNNER_TEMP/wbl-build-marker"
+          make all THEOS_PACKAGE_SCHEME=rootless TARGET_CODESIGN=: RascalWeChatBubbleLiquid_LDFLAGS="-Wl,-sectcreate,__DATA,__wblbuild,$RUNNER_TEMP/wbl-build-marker"
           mapfile -t ds < <(rg --files -uuu .theos -g 'RascalWeChatBubbleLiquid.dylib')
           test "${#ds[@]}" -eq 1
           d="${ds[0]}"
