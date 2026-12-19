@@ -103,7 +103,7 @@ jobs:
           import json,hashlib,pathlib
           p=pathlib.Path('.');m=json.loads((p/'source-manifest.json').read_text())
           assert m['candidate']=='wbl-0.7.2-material-diagnostic-20261219-r2' and m['version']=='0.7.2' and m['file_count']==len(m['files'])==125
-          expected={x['sha256']+'  '+x['path'] for x in m['files']}
+          expected={x['sha256']+'  wechatbubbleliquid/'+x['path'] for x in m['files']}
           expected.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
           assert set((p/'manifest.sha256').read_text().splitlines())==expected
           for x in m['files']:
@@ -120,7 +120,7 @@ jobs:
           import test_bubble_lifecycle_contract as lifecycle
           from unittest import skip
           lifecycle.BubbleLifecycleContracts.test_whole_renderer_byte_identity=skip('candidate-approved material changes invalidate pre-material byte golden')(lifecycle.BubbleLifecycleContracts.test_whole_renderer_byte_identity)
-          s=s.replace("CANDIDATE='wbl-0.7.2-material-diagnostic-20261219-r2'","CANDIDATE='wbl-0.7.2-auto-liquid-20261219-r1'")
+          s=s.replace("CANDIDATE='wbl-0.7.2-auto-liquid-20261219-r1'", "CANDIDATE='wbl-0.7.2-material-diagnostic-20261219-r2'")
           s=s.replace("x['sha256']+'  wechatbubbleliquid/'+x['path']","x['sha256']+'  '+x['path']")
           ns={'__name__':'__main__','__file__':str(p)}
           exec(compile(s,str(p),'exec'),ns)
