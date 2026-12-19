@@ -60,6 +60,7 @@ jobs:
           python3 -m unittest tests/test_auto_material.py tests/test_render_path_diagnostics.py tests/test_diagnostics.py tests/test_r4_file_voice_candidate.py tests/test_image_range.py tests/test_voice_hook_safety.py tests/test_voice_bubble_admission.py
           export PATH="$THEOS/bin:/usr/bin:/bin:$PATH"
           export RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
+          export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" REQUIRE_UBUNTU_X64=true
           python3 -m unittest tests/test_linux_hook_diagnostic_gate.py
       - name: Build dylib only and verify identity
         shell: bash
