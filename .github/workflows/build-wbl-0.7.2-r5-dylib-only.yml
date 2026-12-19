@@ -74,10 +74,13 @@ jobs:
           mapfile -t ds < <(rg --files -uuu .theos -g 'RascalWeChatBubbleLiquid.dylib')
           test "${#ds[@]}" -eq 1
           d="${ds[0]}"
-          "$THEOS/toolchain/linux/iphone/bin/lipo" -archs "$d" | tee "$RUNNER_TEMP/archs.txt"
-          "$THEOS/toolchain/linux/iphone/bin/lipo" -archs "$d" | rg -q 'arm64.*arm64e|arm64e.*arm64'
-          "$THEOS/toolchain/linux/iphone/bin/otool" -l "$d" | rg -q '__wblbuild'
-          strings "$d" | rg -Fq 'wbl-0.7.2-voice-file-auto-material-r5'
+          archs=$("$THEOS/toolchain/linux/iphone/bin/lipo" -archs "$d")
+          printf '%s\n' "$archs" | tee "$RUNNER_TEMP/archs.txt"
+          [[ "$archs" == *arm64* && "$archs" == *arm64e* ]]
+          load_commands=$("$THEOS/toolchain/linux/iphone/bin/otool" -l "$d")
+          [[ "$load_commands" == *__wblbuild* ]]
+          binary_strings=$(strings "$d")
+          [[ "$binary_strings" == *wbl-0.7.2-voice-file-auto-material-r5* ]]
           mkdir -p "$RUNNER_TEMP/dylib-only"
           cp "$d" "$RUNNER_TEMP/dylib-only/RascalWeChatBubbleLiquid-0.7.2-r5.dylib"
           cat > "$RUNNER_TEMP/dylib-only/BUILD-IDENTITY.txt" <<EOF
