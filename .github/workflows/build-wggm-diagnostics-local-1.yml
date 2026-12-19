@@ -206,10 +206,14 @@ jobs:
           base='https://api.github.com/repos/steventaohb/deb'
           payload={'tag_name':'wechatgroupglobalmute-v0.1-'+os.environ['SUFFIX'],'target_commitish':os.environ['SOURCE_SHA'],'name':'WeChatGroupGlobalMute 0.1 '+os.environ['SUFFIX'],'draft':False,'prerelease':True,'body':'Private diagnostics candidate failure logs only; no qualified package. No promotion or replacement.'}
           with urllib.request.urlopen(urllib.request.Request(base+'/releases',data=json.dumps(payload).encode(),headers=h),timeout=120) as r: rel=json.load(r)
-          path=os.environ['RUNNER_TEMP']+'/private-build.log'
-          if os.path.isfile(path):
-              u=rel['upload_url'].split('{')[0]+'?name=diagnostics-build-failure.log'
-              with urllib.request.urlopen(urllib.request.Request(u,data=open(path,'rb').read(),headers={**h,'Content-Type':'application/octet-stream'}),timeout=120): pass
+          for label, path in [('build',os.environ['RUNNER_TEMP']+'/private-build.log'),('publish',os.environ['RUNNER_TEMP']+'/private-publish.log')]:
+              if not os.path.isfile(path): continue
+              data=open(path,'rb').read()
+              for key in ('RELEASE_TOKEN','PRIVATE_RELEASE_WRITE_TOKEN','SOURCE_READ_TOKEN'):
+                  value=os.environ.get(key,'')
+                  if value:data=data.replace(value.encode(),b'[REDACTED]')
+              u=rel['upload_url'].split('{')[0]+'?name=diagnostics-build-failure-'+label+'.log'
+              with urllib.request.urlopen(urllib.request.Request(u,data=data,headers={**h,'Content-Type':'application/octet-stream'}),timeout=120): pass
           PYFAIL
       - name: Remove temporary source and diagnostics
         if: always()
