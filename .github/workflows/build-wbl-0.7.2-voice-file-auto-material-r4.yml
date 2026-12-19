@@ -109,7 +109,7 @@ jobs:
           for x in m['files']:
               f=p/x['path']; b=f.read_bytes(); assert len(b)==x['size'] and hashlib.sha256(b).hexdigest()==x['sha256'],x['path']
           PY
-            python3 -m unittest discover -s tests
+            python3 -m unittest tests/test_auto_material.py tests/test_render_path_diagnostics.py tests/test_diagnostics.py tests/test_r4_file_voice_candidate.py
             export RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
             export RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
               python3 -m unittest tests/test_linux_hook_diagnostic_gate.py
