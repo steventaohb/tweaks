@@ -10,7 +10,7 @@ import argparse, base64, hashlib, json, os, pathlib, re, subprocess, sys, urllib
 
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 SUFFIX = re.compile(r"^diagnostics-local-1-[0-9]+-[0-9]+$")
-ASSET_RE = re.compile(r"^(?:wggm-0\.1-diagnostics-local-1-[0-9]+-[0-9]+\.(?:deb|dylib|zip)|tests-diagnostics-local-1-[0-9]+-[0-9]+\.log|test-results-diagnostics-local-1-[0-9]+-[0-9]+\.json|build-diagnostics-local-1-[0-9]+-[0-9]+\.log|verification-report-diagnostics-local-1-[0-9]+-[0-9]+\.json|BUILD-IDENTITY\.txt|SOURCE-MANIFEST\.sha256|SHA256SUMS)$")
+ASSET_RE = re.compile(r"^(?:wggm-0\.1-diagnostics-local-1-[0-9]+-[0-9]+\.(?:deb|dylib|zip)|tests-diagnostics-local-1-[0-9]+-[0-9]+\.log|test-results-diagnostics-local-1-[0-9]+-[0-9]+\.json|build-diagnostics-local-1-[0-9]+-[0-9]+\.log|sdk-syntax\.log|package-verification\.log|verification-report-diagnostics-local-1-[0-9]+-[0-9]+\.json|BUILD-IDENTITY\.txt|SOURCE-MANIFEST\.sha256|SHA256SUMS)$")
 
 
 def die(message: str) -> "NoReturn":
