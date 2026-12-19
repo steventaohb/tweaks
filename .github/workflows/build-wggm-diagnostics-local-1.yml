@@ -133,6 +133,7 @@ jobs:
                 printf 'strict_syntax_failed arch=%s source=%s log=%s\n' "$arch" "$src" "$unit_log" >>"$RUNNER_TEMP/private-build.log"
                 exit 1
               fi
+              rm -f "$unit_log"
             done
           done
           printf 'PASS: 60 tests; strict WBL SDK syntax arm64 + arm64e; no macOS fixture/runtime/device test\n' >"$RUNNER_TEMP/wggm-evidence/verification-report-diagnostics-local-1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
