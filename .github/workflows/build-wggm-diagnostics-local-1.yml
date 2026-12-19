@@ -151,7 +151,9 @@ jobs:
           make clean THEOS_PACKAGE_SCHEME=rootless
           make package THEOS_PACKAGE_SCHEME=rootless
           mapfile -t debs < <(rg --files packages -g '*.deb'); test "${#debs[@]}" -eq 1
-          python3 tests/verify_package.py "${debs[0]}"
+          python3 tests/verify_package.py "${debs[0]}" >"$RUNNER_TEMP/wggm-evidence/package-verification.log" 2>&1
+          cp "$RUNNER_TEMP"/wggm-arm64-*.log "$RUNNER_TEMP/wggm-evidence/" 2>/dev/null || true
+          cp "$RUNNER_TEMP"/wggm-arm64e-*.log "$RUNNER_TEMP/wggm-evidence/" 2>/dev/null || true
           python3 - "${debs[0]}" <<'PYVERIFY'
           import pathlib,plistlib,re,subprocess,sys,tempfile
           deb=pathlib.Path(sys.argv[1])
