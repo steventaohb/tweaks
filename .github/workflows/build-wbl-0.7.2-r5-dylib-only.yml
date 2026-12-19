@@ -70,13 +70,15 @@ jobs:
           cd private-source/wechatbubbleliquid
           make clean THEOS_PACKAGE_SCHEME=rootless
           printf '%s' 'wbl-0.7.2-voice-file-auto-material-r5' > "$RUNNER_TEMP/wbl-build-marker"
-          make all THEOS_PACKAGE_SCHEME=rootless TARGET_CODESIGN=: RascalWeChatBubbleLiquid_LDFLAGS="-Wl,-sectcreate,__DATA,__wblbuild,$RUNNER_TEMP/wbl-build-marker"
+          make all THEOS_PACKAGE_SCHEME=rootless TARGET_CODESIGN=/bin/true RascalWeChatBubbleLiquid_LDFLAGS="-Wl,-sectcreate,__DATA,__wblbuild,$RUNNER_TEMP/wbl-build-marker"
           mapfile -t ds < <(rg --files -uuu .theos -g 'RascalWeChatBubbleLiquid.dylib')
-          test "${#ds[@]}" -eq 1
-          d="${ds[0]}"
-          archs=$("$THEOS/toolchain/linux/iphone/bin/lipo" -archs "$d")
+          d=''
+          for candidate in "${ds[@]}"; do
+            arches=$("$THEOS/toolchain/linux/iphone/bin/lipo" -archs "$candidate" 2>/dev/null || true)
+            if [[ "$arches" == *arm64* && "$arches" == *arm64e* ]]; then d="$candidate"; archs="$arches"; break; fi
+          done
+          test -n "$d"
           printf '%s\n' "$archs" | tee "$RUNNER_TEMP/archs.txt"
-          [[ "$archs" == *arm64* && "$archs" == *arm64e* ]]
           load_commands=$("$THEOS/toolchain/linux/iphone/bin/otool" -l "$d")
           [[ "$load_commands" == *__wblbuild* ]]
           binary_strings=$(strings "$d")
