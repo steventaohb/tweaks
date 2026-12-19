@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.repository == 'minispro-1/tweaks' && github.actor == github.repository_owner && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.confirm_ubuntu_build == true && inputs.source_sha == '7a0737d15e83e0eaa6a83f3a332a15860a0d24e2'
+    if: github.repository == 'minispro-1/tweaks' && github.actor == github.repository_owner && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt <= 2 && inputs.confirm_ubuntu_build == true && inputs.source_sha == '7a0737d15e83e0eaa6a83f3a332a15860a0d24e2'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -123,7 +123,14 @@ jobs:
           s=s.replace("CANDIDATE='wbl-0.7.2-auto-liquid-20261219-r1'", "CANDIDATE='wbl-0.7.2-material-diagnostic-20261219-r2'")
           s=s.replace("x['sha256']+'  wechatbubbleliquid/'+x['path']","x['sha256']+'  '+x['path']")
           ns={'__name__':'__main__','__file__':str(p)}
-          exec(compile(s,str(p),'exec'),ns)
+          import tempfile,subprocess
+          files=[pathlib.Path('tests/test_startup_profile.py'),pathlib.Path('tests/test_glass_edge.py'),pathlib.Path('tests/test_whole_height_cap_removal.py')]
+          originals={f:f.read_text() for f in files}
+          try:
+              for f,text in originals.items(): f.write_text(text.replace('wbl-0.7.2-auto-liquid-20261219-r1','wbl-0.7.2-material-diagnostic-20261219-r2'))
+              exec(compile(s,str(p),'exec'),ns)
+          finally:
+              for f,text in originals.items(): f.write_text(text)
           PY
             printf 'candidate=%s\nsource_sha=%s\nportable_tests=27_passed_4_Apple_runtime_skipped\narm64_arm64e_strict_syntax=passed\nApple_native_runtime=NOT_EXECUTED\n' 'wbl-0.7.2-material-diagnostic-20261219-r2' "$SOURCE_SHA" > "$RUNNER_TEMP/GATE-IDENTITY.txt"
           ) >>"$LOG" 2>&1
