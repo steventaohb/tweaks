@@ -69,12 +69,15 @@ jobs:
           export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
           cd private-source/wechatbubbleliquid
           make clean THEOS_PACKAGE_SCHEME=rootless
-          make all THEOS_PACKAGE_SCHEME=rootless
-          mapfile -t ds < <(rg --files .theos -g 'RascalWeChatBubbleLiquid.dylib')
+          printf '%s' 'wbl-0.7.2-voice-file-auto-material-r5' > "$RUNNER_TEMP/wbl-build-marker"
+          make all THEOS_PACKAGE_SCHEME=rootless TARGET_CODESIGN= RascalWeChatBubbleLiquid_LDFLAGS="-Wl,-sectcreate,__DATA,__wblbuild,$RUNNER_TEMP/wbl-build-marker"
+          mapfile -t ds < <(rg --files -uuu .theos -g 'RascalWeChatBubbleLiquid.dylib')
           test "${#ds[@]}" -eq 1
           d="${ds[0]}"
           "$THEOS/toolchain/linux/iphone/bin/lipo" -archs "$d" | tee "$RUNNER_TEMP/archs.txt"
           "$THEOS/toolchain/linux/iphone/bin/lipo" -archs "$d" | rg -q 'arm64.*arm64e|arm64e.*arm64'
+          "$THEOS/toolchain/linux/iphone/bin/otool" -l "$d" | rg -q '__wblbuild'
+          strings "$d" | rg -Fq 'wbl-0.7.2-voice-file-auto-material-r5'
           mkdir -p "$RUNNER_TEMP/dylib-only"
           cp "$d" "$RUNNER_TEMP/dylib-only/RascalWeChatBubbleLiquid-0.7.2-r5.dylib"
           cat > "$RUNNER_TEMP/dylib-only/BUILD-IDENTITY.txt" <<EOF
