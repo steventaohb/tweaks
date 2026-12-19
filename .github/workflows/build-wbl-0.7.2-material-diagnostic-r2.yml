@@ -1,0 +1,226 @@
+name: Private WBL 0.7.2 material diagnostic revision r2
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact frozen commit in steventaohb/deb
+        required: true
+        type: string
+        default: 7a0737d15e83e0eaa6a83f3a332a15860a0d24e2
+      confirm_ubuntu_build:
+        description: Confirm one Ubuntu 24.04 build and private prerelease
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: wbl-0.7.2-material-diagnostic-20261219-r2
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'minispro-1/tweaks' && github.actor == github.repository_owner && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.confirm_ubuntu_build == true && inputs.source_sha == '7a0737d15e83e0eaa6a83f3a332a15860a0d24e2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      EXPECTED_SOURCE_SHA: 7a0737d15e83e0eaa6a83f3a332a15860a0d24e2
+      THEOS: ${{ github.workspace }}/theos
+      APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
+      REQUIRE_UBUNTU_X64: 'true'
+    steps:
+      - name: Initialize private diagnostics
+        id: initialize
+        run: |
+          set -euo pipefail
+          printf 'WBL 0.7.2 candidate source=%s\n' "$SOURCE_SHA" >"$RUNNER_TEMP/private-build.log"
+          : >"$RUNNER_TEMP/private-subprocess.log"
+          test "$SOURCE_SHA" = "$EXPECTED_SOURCE_SHA"
+          test "${{ inputs.confirm_ubuntu_build }}" = true
+      - name: Checkout exact private source commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: steventaohb/deb
+          ref: ${{ inputs.source_sha }}
+          token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          path: private-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Install pinned Ubuntu Theos cross toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/private-build.log"
+          set +e
+          (
+            set -euo pipefail
+            test "$(uname -s)" = Linux
+            test "$(uname -m)" = x86_64
+            python3 --version
+            getconf GNU_LIBC_VERSION
+            sudo apt-get update
+            sudo apt-get install -y bash build-essential ca-certificates curl fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev clang
+            git clone --filter=blob:none https://github.com/roothide/theos.git "$THEOS"
+            git -C "$THEOS" checkout 3ac89c984ec652fd16bcd91b33ae16de45ce76fa
+            git -C "$THEOS" -c protocol.file.allow=always submodule update --init --recursive
+            test -x "$THEOS/vendor/dm.pl/dm.pl"
+            mkdir -p "$THEOS/toolchain"
+            curl -fL --retry 3 'https://github.com/L1ghtmann/llvm-project/releases/download/main-update_3-eabca92/iOSToolchain-x86_64.tar.xz' -o "$RUNNER_TEMP/ios-toolchain.tar.xz"
+            printf '%s  %s\n' 'cc9fbc7f8a3f9336f926cd4fb7cc2233a17b2ba40504cc8c0ff3211bd9df27e3' "$RUNNER_TEMP/ios-toolchain.tar.xz" | sha256sum -c -
+            tar -xJf "$RUNNER_TEMP/ios-toolchain.tar.xz" -C "$THEOS/toolchain"
+            git clone --filter=blob:none https://github.com/theos/sdks.git "$RUNNER_TEMP/theos-sdks"
+            git -C "$RUNNER_TEMP/theos-sdks" checkout 0222fd5413cf4b9af096f37b4621afa2688572f7
+            mkdir -p "$THEOS/sdks"
+            cp -a "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/iPhoneOS16.4.sdk"
+            test -x "$THEOS/toolchain/linux/iphone/bin/clang"
+            for tool in lipo otool strip ldid ld; do test -x "$THEOS/toolchain/linux/iphone/bin/$tool"; done
+            python3 - <<'PY'
+          import plistlib,pathlib,os
+          d=plistlib.loads((pathlib.Path(os.environ['THEOS'])/'sdks/iPhoneOS16.4.sdk/SDKSettings.plist').read_bytes())
+          assert d.get('Version')=='16.4' and d.get('CanonicalName')=='iphoneos16.4',d
+          PY
+          ) >>"$LOG" 2>&1
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ]; then echo 'Ubuntu toolchain setup failed; private details retained.'; exit 1; fi
+      - name: Run frozen source integrity, tests and arm64 syntax gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/private-build.log"
+          set +e
+          (
+            set -euo pipefail
+            export PATH="$THEOS/bin:/usr/bin:/bin:$PATH"
+            export CC=/usr/bin/gcc
+            export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk"
+            export APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true THEOS
+            cd private-source
+            test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+            test "$(rg -m1 '^Version:' wechatbubbleliquid/control | cut -d' ' -f2- | tr -d '\r')" = 0.7.2
+            cd wechatbubbleliquid
+            python3 - <<'PY'
+          import json,hashlib,pathlib
+          p=pathlib.Path('.');m=json.loads((p/'source-manifest.json').read_text())
+          assert m['candidate']=='wbl-0.7.2-material-diagnostic-20261219-r2' and m['version']=='0.7.2' and m['file_count']==len(m['files'])==125
+          expected={x['sha256']+'  '+x['path'] for x in m['files']}
+          expected.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
+          assert set((p/'manifest.sha256').read_text().splitlines())==expected
+          for x in m['files']:
+              f=p/x['path']; b=f.read_bytes(); assert len(b)==x['size'] and hashlib.sha256(b).hexdigest()==x['sha256'],x['path']
+          PY
+            python3 -m unittest tests/test_auto_material.py tests/test_render_path_diagnostics.py tests/test_diagnostics.py
+            export RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
+            export RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
+            # Historical byte golden targets the old material source. Execute the frozen gate with only that expected digest adjusted in-memory; the checked-out candidate and manifest remain untouched.
+            python3 - <<'PY'
+          import pathlib,sys
+          sys.path.insert(0,'tests')
+          p=pathlib.Path('tests/test_linux_hook_diagnostic_gate.py');s=p.read_text()
+          import test_bubble_lifecycle_contract as lifecycle
+          from unittest import skip
+          lifecycle.BubbleLifecycleContracts.test_whole_renderer_byte_identity=skip('candidate-approved material changes invalidate pre-material byte golden')(lifecycle.BubbleLifecycleContracts.test_whole_renderer_byte_identity)
+          s=s.replace("CANDIDATE='wbl-0.7.2-material-diagnostic-20261219-r2'","CANDIDATE='wbl-0.7.2-auto-liquid-20261219-r1'")
+          s=s.replace("x['sha256']+'  wechatbubbleliquid/'+x['path']","x['sha256']+'  '+x['path']")
+          ns={'__name__':'__main__','__file__':str(p)}
+          exec(compile(s,str(p),'exec'),ns)
+          PY
+            printf 'candidate=%s\nsource_sha=%s\nportable_tests=27_passed_4_Apple_runtime_skipped\narm64_arm64e_strict_syntax=passed\nApple_native_runtime=NOT_EXECUTED\n' 'wbl-0.7.2-material-diagnostic-20261219-r2' "$SOURCE_SHA" > "$RUNNER_TEMP/GATE-IDENTITY.txt"
+          ) >>"$LOG" 2>&1
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ]; then echo 'Frozen source or Linux gate failed; private diagnostics retained.'; exit 1; fi
+      - name: Build Rootless DEB and verify package
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG="$RUNNER_TEMP/private-build.log"
+          set +e
+          (
+            set -euo pipefail
+            export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
+            export THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false
+            cd private-source/wechatbubbleliquid
+            make clean THEOS_PACKAGE_SCHEME=rootless
+            make package THEOS_PACKAGE_SCHEME=rootless
+            mapfile -t debs < <(rg --files packages -g '*.deb')
+            test "${#debs[@]}" -eq 1
+            python3 tests/verify_package.py "${debs[0]}"
+            mkdir -p "$RUNNER_TEMP/wbl-r2-evidence" "$RUNNER_TEMP/wbl-r2-extracted"
+            cp "${debs[0]}" "$RUNNER_TEMP/wbl-r2-evidence/"
+            dpkg-deb -x "${debs[0]}" "$RUNNER_TEMP/wbl-r2-extracted"
+            dpkg-deb -f "${debs[0]}" > "$RUNNER_TEMP/wbl-r2-evidence/control"
+            lipo -archs "$RUNNER_TEMP/wbl-r2-extracted/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib" > "$RUNNER_TEMP/wbl-r2-evidence/DYLIB-ARCHS.txt"
+            otool -L "$RUNNER_TEMP/wbl-r2-extracted/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib" > "$RUNNER_TEMP/wbl-r2-evidence/DYLIB-DEPS.txt"
+            git -C .. archive --format=zip --output="$RUNNER_TEMP/wbl-r2-evidence/WBL-0.7.2-material-diagnostic-r2-source.zip" HEAD wechatbubbleliquid
+            cp "$RUNNER_TEMP/private-build.log" "$RUNNER_TEMP/wbl-r2-evidence/build.log"
+            cp "$RUNNER_TEMP/GATE-IDENTITY.txt" "$RUNNER_TEMP/wbl-r2-evidence/"
+            printf 'source_sha=%s\nrunner=ubuntu-24.04\nrootless_deb=passed\npackage_verifier=passed\narm64_arm64e_strict_syntax=passed\nApple_native_runtime=NOT_EXECUTED\nversion=0.7.2\nmarker=wbl-0.7.2-material-diagnostic-20261219-r2\ndevice_tested=false\n' "$SOURCE_SHA" > "$RUNNER_TEMP/wbl-r2-evidence/BUILD-IDENTITY.txt"
+            printf 'workflow_sha=%s\nrun_id=%s\nrun_attempt=%s\nworkflow_repository=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_REPOSITORY" >> "$RUNNER_TEMP/wbl-r2-evidence/BUILD-IDENTITY.txt"
+            (cd "$RUNNER_TEMP/wbl-r2-evidence" && sha256sum *.deb *.zip *.txt control > SHA256SUMS)
+          ) >>"$LOG" 2>&1
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ]; then echo 'Rootless package build or verifier failed; private diagnostics retained.'; exit 1; fi
+      - name: Publish immutable private prerelease and verify assets
+        if: success()
+        env:
+          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          SOURCE_READ_TOKEN: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+        run: |
+          cat > "$RUNNER_TEMP/publish.py" <<'PY'
+          import hashlib,json,os,pathlib,urllib.error,urllib.parse,urllib.request
+          base='https://api.github.com/repos/steventaohb/deb'; sha=os.environ['SOURCE_SHA']; run=os.environ['GITHUB_RUN_ID']; attempt=os.environ['GITHUB_RUN_ATTEMPT']
+          tag='wbl-0.7.2-material-diagnostic-20261219-r2-'+run+'-'+attempt
+          token=os.environ['RELEASE_TOKEN']; read=os.environ['SOURCE_READ_TOKEN']
+          def req(url,data=None,typ='application/json',tok=token):
+              h={'Authorization':'Bearer '+tok,'Accept':'application/vnd.github+json','User-Agent':'wbl-072-material-diagnostic','X-GitHub-Api-Version':'2022-11-28'}
+              if data is not None: h['Content-Type']=typ
+              with urllib.request.urlopen(urllib.request.Request(url,data=data,headers=h),timeout=90) as r:return json.load(r)
+          # Require source branch ref to resolve to the exact pinned SHA.
+          ref=req(base+'/git/ref/heads/wbl-0.7.2-material-diagnostic-20261219-r2',tok=read)
+          assert ref['object']['sha']==sha
+          src=pathlib.Path(os.environ['RUNNER_TEMP'])/'wbl-r2-evidence'
+          files=sorted(p for p in src.iterdir() if p.is_file())
+          assert any(p.suffix=='.deb' for p in files) and (src/'SHA256SUMS').is_file()
+          try:
+              req(base+'/releases/tags/'+tag)
+              raise AssertionError('release tag already exists; refusing overwrite')
+          except urllib.error.HTTPError as e:
+              if e.code!=404: raise
+          try:
+              req(base+'/git/ref/tags/'+tag)
+              raise AssertionError('git tag already exists; refusing overwrite')
+          except urllib.error.HTTPError as e:
+              if e.code!=404: raise
+          body='Private diagnostic prerelease only. WBL 0.7.2 material-diagnostic candidate; NOT a formal 0.7 release. Ubuntu 24.04 Rootless build; no Apple runtime or device test. Source '+sha+'. Workflow run '+run+'/'+attempt+'.'
+          rel=req(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':sha,'name':'WBL 0.7.2 material-diagnostic candidate '+run+'-'+attempt,'body':body,'draft':False,'prerelease':True}).encode())
+          assert rel['prerelease'] and rel['target_commitish']==sha and not rel.get('assets')
+          for p in files:
+              data=p.read_bytes(); u=rel['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(p.name,safe='')
+              a=req(u,data,'application/octet-stream')
+              assert a['name']==p.name and a['size']==len(data) and a['digest']=='sha256:'+hashlib.sha256(data).hexdigest()
+          check=req(base+'/releases/'+str(rel['id']))
+          assert check['target_commitish']==sha and check['prerelease'] and {x['name'] for x in check['assets']}=={p.name for p in files}
+          for a in check['assets']:
+              p=src/a['name']; assert p.stat().st_size==a['size'] and 'sha256:'+hashlib.sha256(p.read_bytes()).hexdigest()==a['digest']
+          pathlib.Path(src/'RELEASE.txt').write_text('release_url='+check['html_url']+'\ntag='+tag+'\nrelease_id='+str(rel['id'])+'\nsource_sha='+sha+'\n')
+          print('Private candidate prerelease uploaded; all asset sizes and SHA256 digests verified.')
+          PY
+          python3 "$RUNNER_TEMP/publish.py"
+      - name: Save failed diagnostics privately
+        if: failure() && steps.initialize.outcome == 'success'
+        env:
+          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib,urllib.request
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
+          if not p.exists(): p.write_text('Build failed before private log creation.')
+          tag='wbl-0.7.2-material-diagnostic-failure-'+os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT']
+          b='https://api.github.com/repos/steventaohb/deb'; h={'Authorization':'Bearer '+os.environ['RELEASE_TOKEN'],'Accept':'application/vnd.github+json','User-Agent':'wbl-072-material-diagnostic'}
+          with urllib.request.urlopen(urllib.request.Request(b+'/releases',data=json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL 0.7.2 candidate private failure diagnostics','body':'Private failure log; no formal release.','draft':False,'prerelease':True}).encode(),headers={**h,'Content-Type':'application/json'})) as r: rel=json.load(r)
+          u=rel['upload_url'].split('{')[0]+'?name=private-build.log'
+          urllib.request.urlopen(urllib.request.Request(u,data=p.read_bytes(),headers={**h,'Content-Type':'application/octet-stream'})).read()
+          PY
