@@ -63,17 +63,17 @@ jobs:
           ! rg -F 'wbl-0.7.2-material-diagnostic-20261219-r2' Sources tests
           export PYTHONPATH=tests THEOS
           python3 - <<'PYTEST'
-import pathlib, unittest
-root=pathlib.Path("tests")
-suite=unittest.TestSuite()
-loader=unittest.TestLoader()
-for path in sorted(root.glob("test*.py")):
-    if path.name == "test_source.py":
-        continue
-    suite.addTests(loader.discover(str(root), pattern=path.name, top_level_dir="."))
-result=unittest.TextTestRunner(verbosity=2).run(suite)
-raise SystemExit(not result.wasSuccessful())
-PYTEST
+          import pathlib, unittest
+          root=pathlib.Path("tests")
+          suite=unittest.TestSuite()
+          loader=unittest.TestLoader()
+          for path in sorted(root.glob("test*.py")):
+              if path.name == "test_source.py":
+                  continue
+              suite.addTests(loader.discover(str(root), pattern=path.name, top_level_dir="."))
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          raise SystemExit(not result.wasSuccessful())
+          PYTEST
           export PATH="$THEOS/bin:/usr/bin:/bin:$PATH"
           export RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
           export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" REQUIRE_UBUNTU_X64=true
