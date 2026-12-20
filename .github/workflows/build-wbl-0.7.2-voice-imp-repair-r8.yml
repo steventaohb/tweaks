@@ -97,6 +97,8 @@ jobs:
             export APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true THEOS
             cd private-source
             test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+            test "$(sha256sum voice-imp-repair-r8-source.tar.gz | cut -d' ' -f1)" = f6067d35b8827848253d9106af473dcc5a0cd3eb3f5fdac3963af20bd602a558
+            sha256sum -c voice-imp-repair-r8-source.tar.gz.sha256
             test "$(rg -m1 '^Version:' wechatbubbleliquid/control | cut -d' ' -f2- | tr -d '\r')" = 0.7.2+voice.imp.r8
             dpkg --compare-versions '0.7.2+voice.imp.r8' gt '0.7.2'
             cd wechatbubbleliquid
