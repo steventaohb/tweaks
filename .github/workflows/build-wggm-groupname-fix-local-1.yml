@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          sparse-checkout: build/prepare_publish_sound.py
+          sparse-checkout: build/prepare_publish_groupname.py
           sparse-checkout-cone-mode: false
           path: workflow-tools
           persist-credentials: false
@@ -194,8 +194,8 @@ jobs:
           exec >>"$RUNNER_TEMP/private-publish.log" 2>&1
           suffix="groupname-fix-local-1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           cp "$RUNNER_TEMP/private-build.log" "$RUNNER_TEMP/wggm-evidence/build-groupname-fix-local-1-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
-          python3 workflow-tools/build/prepare_publish_sound.py prepare --source-root private-source/wechatgroupglobalmute --evidence "$RUNNER_TEMP/wggm-evidence" --before-manifest "$RUNNER_TEMP/source-manifest-before.json" --source-sha "$SOURCE_SHA" --workflow-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --suffix "$suffix"
-          python3 workflow-tools/build/prepare_publish_sound.py publish --evidence "$RUNNER_TEMP/wggm-evidence" --source-sha "$SOURCE_SHA" --workflow-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --suffix "$suffix"
+          python3 workflow-tools/build/prepare_publish_groupname.py prepare --source-root private-source/wechatgroupglobalmute --evidence "$RUNNER_TEMP/wggm-evidence" --before-manifest "$RUNNER_TEMP/source-manifest-before.json" --source-sha "$SOURCE_SHA" --workflow-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --suffix "$suffix"
+          python3 workflow-tools/build/prepare_publish_groupname.py publish --evidence "$RUNNER_TEMP/wggm-evidence" --source-sha "$SOURCE_SHA" --workflow-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --suffix "$suffix"
           echo 'Private prerelease published; no public artifacts, promotion, or in-place replacement.'
       - name: Save diagnostics build failure privately
         if: ${{ failure() }}
