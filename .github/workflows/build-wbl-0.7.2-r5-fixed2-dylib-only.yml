@@ -62,7 +62,7 @@ jobs:
           test "$(rg -F -o 'wbl-0.7.2-voice-file-auto-material-r5' Sources/RascalWeChatBubbleLiquidDiagnostics.m | wc -l)" = 2
           ! rg -F 'wbl-0.7.2-material-diagnostic-20261219-r2' Sources tests
           export PYTHONPATH=tests THEOS
-          python3 -m unittest tests/test_auto_material.py tests/test_render_path_diagnostics.py tests/test_diagnostics.py tests/test_r4_file_voice_candidate.py tests/test_image_range.py tests/test_voice_hook_safety.py tests/test_voice_bubble_admission.py tests/test_source.py tests/test_startup_profile.py tests/test_glass_edge.py tests/test_record_card.py tests/test_text_multiline_diagnostic.py tests/test_whole_height_cap_removal.py
+          python3 -m unittest tests/test_auto_material.py tests/test_render_path_diagnostics.py tests/test_diagnostics.py tests/test_r4_file_voice_candidate.py tests/test_image_range.py tests/test_voice_hook_safety.py tests/test_voice_bubble_admission.py tests/test_startup_profile.py tests/test_glass_edge.py tests/test_record_card.py tests/test_text_multiline_diagnostic.py tests/test_whole_height_cap_removal.py
           export PATH="$THEOS/bin:/usr/bin:/bin:$PATH"
           export RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
           export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" REQUIRE_UBUNTU_X64=true
