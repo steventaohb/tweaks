@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
           cd private-source
-          (cd wechatbubbleliquid && sha256sum -c manifest.sha256)
+          sha256sum -c wechatbubbleliquid/manifest.sha256
           git archive --format=tar "$SOURCE_SHA" wechatbubbleliquid | tar -tf - >/dev/null
           cd wechatbubbleliquid
           test "$(rg -m1 '^Version:' control | cut -d' ' -f2- | tr -d '\r')" = 0.7.2
