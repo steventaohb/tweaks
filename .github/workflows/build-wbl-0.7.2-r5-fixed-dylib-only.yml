@@ -1,0 +1,118 @@
+name: WBL 0.7.2-r5 fixed diagnostic dylib-only
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact corrected r5 source commit
+        required: true
+        type: string
+        default: cf6e3b7dafb275fcbb4e0bd01967c2eeec2e978d
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dylib:
+    if: github.repository == 'minispro-1/tweaks' && github.actor == github.repository_owner && vars.PRIVATE_BUILDS_ENABLED == 'true' && inputs.source_sha == 'cf6e3b7dafb275fcbb4e0bd01967c2eeec2e978d'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      THEOS: ${{ github.workspace }}/theos
+    steps:
+      - name: Checkout corrected source only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: steventaohb/deb
+          ref: ${{ inputs.source_sha }}
+          token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          path: private-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Install pinned Ubuntu Theos toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          sudo apt-get update
+          sudo apt-get install -y bash build-essential ca-certificates curl fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev clang
+          git clone --filter=blob:none https://github.com/roothide/theos.git "$THEOS"
+          git -C "$THEOS" checkout 3ac89c984ec652fd16bcd91b33ae16de45ce76fa
+          git -C "$THEOS" -c protocol.file.allow=always submodule update --init --recursive
+          mkdir -p "$THEOS/toolchain"
+          curl -fL --retry 3 'https://github.com/L1ghtmann/llvm-project/releases/download/main-update_3-eabca92/iOSToolchain-x86_64.tar.xz' -o "$RUNNER_TEMP/ios-toolchain.tar.xz"
+          printf '%s  %s\n' 'cc9fbc7f8a3f9336f926cd4fb7cc2233a17b2ba40504cc8c0ff3211bd9df27e3' "$RUNNER_TEMP/ios-toolchain.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/ios-toolchain.tar.xz" -C "$THEOS/toolchain"
+          git clone --filter=blob:none https://github.com/theos/sdks.git "$RUNNER_TEMP/theos-sdks"
+          git -C "$RUNNER_TEMP/theos-sdks" checkout 0222fd5413cf4b9af096f37b4621afa2688572f7
+          mkdir -p "$THEOS/sdks"
+          cp -a "$RUNNER_TEMP/theos-sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/iPhoneOS16.4.sdk"
+          test -x "$THEOS/toolchain/linux/iphone/bin/clang"
+          for tool in lipo otool strip ldid ld; do test -x "$THEOS/toolchain/linux/iphone/bin/$tool"; done
+      - name: Verify corrected source, manifest, and focused tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
+          cd private-source/wechatbubbleliquid
+          test "$(rg -m1 '^Version:' control | cut -d' ' -f2- | tr -d '\r')" = 0.7.2
+          shasum -a 256 -c manifest.sha256
+          test "$(rg -F -o 'wbl-0.7.2-voice-file-auto-material-r5' Sources/RascalWeChatBubbleLiquidDiagnostics.m | wc -l)" = 2
+          ! rg -F 'wbl-0.7.2-material-diagnostic-20261219-r2' Sources tests
+          export PYTHONPATH=tests THEOS
+          python3 -m unittest tests/test_auto_material.py tests/test_render_path_diagnostics.py tests/test_diagnostics.py tests/test_r4_file_voice_candidate.py tests/test_image_range.py tests/test_voice_hook_safety.py tests/test_voice_bubble_admission.py tests/test_source.py tests/test_startup_profile.py tests/test_glass_edge.py tests/test_record_card.py tests/test_text_multiline_diagnostic.py tests/test_whole_height_cap_removal.py
+          export PATH="$THEOS/bin:/usr/bin:/bin:$PATH"
+          export RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
+          export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" REQUIRE_UBUNTU_X64=true
+          python3 -m unittest tests/test_linux_hook_diagnostic_gate.py
+      - name: Build corrected dylib only and verify identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
+          cd private-source/wechatbubbleliquid
+          make clean THEOS_PACKAGE_SCHEME=rootless
+          printf '%s' 'wbl-0.7.2-voice-file-auto-material-r5' > "$RUNNER_TEMP/wbl-build-marker"
+          make all THEOS_PACKAGE_SCHEME=rootless TARGET_CODESIGN=/bin/true RascalWeChatBubbleLiquid_LDFLAGS="-Wl,-sectcreate,__DATA,__wblbuild,$RUNNER_TEMP/wbl-build-marker"
+          mapfile -t ds < <(rg --files -uuu .theos -g 'RascalWeChatBubbleLiquid.dylib')
+          d=''
+          for candidate in "${ds[@]}"; do
+            arches=$("$THEOS/toolchain/linux/iphone/bin/lipo" -archs "$candidate" 2>/dev/null || true)
+            if [[ "$arches" == *arm64* && "$arches" == *arm64e* ]]; then d="$candidate"; archs="$arches"; break; fi
+          done
+          test -n "$d"
+          printf '%s\n' "$archs" | tee "$RUNNER_TEMP/archs.txt"
+          load_commands=$("$THEOS/toolchain/linux/iphone/bin/otool" -l "$d")
+          [[ "$load_commands" == *__wblbuild* ]]
+          binary_strings=$(strings "$d")
+          [[ "$binary_strings" == *wbl-0.7.2-voice-file-auto-material-r5* ]]
+          [[ "$binary_strings" != *wbl-0.7.2-material-diagnostic-20261219-r2* ]]
+          mkdir -p "$RUNNER_TEMP/dylib-only"
+          cp "$d" "$RUNNER_TEMP/dylib-only/RascalWeChatBubbleLiquid-0.7.2-r5-fixed.dylib"
+          cat > "$RUNNER_TEMP/dylib-only/BUILD-IDENTITY.txt" <<EOF
+          label=0.7.2-r5-fixed
+          version=0.7.2
+          marker=wbl-0.7.2-voice-file-auto-material-r5
+          source_sha=$SOURCE_SHA
+          workflow_sha=$GITHUB_SHA
+          workflow_run_id=$GITHUB_RUN_ID
+          workflow_run_attempt=$GITHUB_RUN_ATTEMPT
+          workflow_repository=$GITHUB_REPOSITORY
+          runner=ubuntu-24.04
+          build=Theos rootless dylib-only (make all; no package target)
+          architectures=$(cat "$RUNNER_TEMP/archs.txt")
+          diagnostics_old_r2_present=false
+          syntax_and_focused_tests=passed
+          Apple_native_runtime=NOT_EXECUTED
+          device_tested=false
+          installed_or_resprung=false
+          EOF
+          cd "$RUNNER_TEMP/dylib-only"
+          sha256sum RascalWeChatBubbleLiquid-0.7.2-r5-fixed.dylib > SHA256.txt
+      - name: Upload only corrected dylib and provenance
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: WBL-0.7.2-r5-fixed-dylib-only
+          path: ${{ runner.temp }}/dylib-only/
+          if-no-files-found: error
+          retention-days: 30
