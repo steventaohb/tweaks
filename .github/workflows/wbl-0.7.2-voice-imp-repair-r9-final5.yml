@@ -66,7 +66,22 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bash build-essential ca-certificates curl fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev clang
           git clone https://github.com/roothide/theos.git "$THEOS"
-          git -C "$THEOS" checkout 3ac89c984ec652fd16bcd91b33ae16de45ce76fa
+          THEOS_SHA=3ac89c984ec652fd16bcd91b33ae16de45ce76fa
+          git -C "$THEOS" fetch --force origin "$THEOS_SHA"
+          git -C "$THEOS" cat-file -e "${THEOS_SHA}^{commit}"
+          test "$(git -C "$THEOS" rev-parse "${THEOS_SHA}^{commit}")" = "$THEOS_SHA"
+          if ! git -C "$THEOS" checkout "$THEOS_SHA" 2>"$RUNNER_TEMP/theos-checkout.err"; then
+            if ! rg -qi 'unable to read tree|missing tree' "$RUNNER_TEMP/theos-checkout.err"; then
+              cat "$RUNNER_TEMP/theos-checkout.err" >&2
+              exit 1
+            fi
+            cat "$RUNNER_TEMP/theos-checkout.err" >&2
+            git -C "$THEOS" fetch --force origin "$THEOS_SHA"
+            git -C "$THEOS" cat-file -e "${THEOS_SHA}^{commit}"
+            test "$(git -C "$THEOS" rev-parse "${THEOS_SHA}^{commit}")" = "$THEOS_SHA"
+            git -C "$THEOS" checkout "$THEOS_SHA"
+          fi
+          test "$(git -C "$THEOS" rev-parse HEAD)" = "$THEOS_SHA"
           git -C "$THEOS" -c protocol.file.allow=always submodule update --init --recursive
           mkdir -p "$THEOS/toolchain"
           curl -fL --retry 3 https://github.com/L1ghtmann/llvm-project/releases/download/main-update_3-eabca92/iOSToolchain-x86_64.tar.xz -o "$RUNNER_TEMP/tc.tar.xz"
