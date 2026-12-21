@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      SOURCE_SHA: da69cedc3669e01e67a171d26b8231ab997f425d
+      SOURCE_SHA: 796a0b457db4efc0be19f0b7ee3116129d6a8964
       VERSION: 0.7.2+voice.layout.r13
       MARKER: wbl-0.7.2-voice-layout-fallback-r13
-      ARCHIVE_SHA: a0ebdf31d48be81c63e5d7247146a3514c177e99f0000ca33e893ea001cce2a5
+      ARCHIVE_SHA: 20874db9200d6555e4a24565176b70cd5cd5507e75cab27cd147bb0e2ae725a9
       THEOS: ${{ github.workspace }}/theos
       APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
     steps:
@@ -40,7 +40,7 @@ jobs:
           test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
           cd private-source/wechatbubbleliquid
           test "$(sha256sum r13-source.tar.gz | cut -d' ' -f1)" = "$ARCHIVE_SHA"
-          test "$(sha256sum r13-source.tar.gz.sha256 | cut -d' ' -f1)" = "$(printf 'a0ebdf31d48be81c63e5d7247146a3514c177e99f0000ca33e893ea001cce2a5  r13-source.tar.gz\n' | sha256sum | cut -d' ' -f1)"
+          test "$(sha256sum r13-source.tar.gz.sha256 | cut -d' ' -f1)" = "$(printf '20874db9200d6555e4a24565176b70cd5cd5507e75cab27cd147bb0e2ae725a9  r13-source.tar.gz\n' | sha256sum | cut -d' ' -f1)"
           python3 - <<'PY'
           import json,hashlib,pathlib,tarfile
           p=pathlib.Path('.')
