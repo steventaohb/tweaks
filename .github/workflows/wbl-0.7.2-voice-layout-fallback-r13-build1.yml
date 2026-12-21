@@ -1,0 +1,192 @@
+name: WBL r13 voice layout fallback diagnostic build
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Confirm isolated Ubuntu 24.04 Rootless r13 candidate build
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: wbl-0.7.2-voice-layout-fallback-r13
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'minispro-1/tweaks' && github.actor == github.repository_owner && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.confirm == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SOURCE_SHA: da69cedc3669e01e67a171d26b8231ab997f425d
+      VERSION: 0.7.2+voice.layout.r13
+      MARKER: wbl-0.7.2-voice-layout-fallback-r13
+      ARCHIVE_SHA: a0ebdf31d48be81c63e5d7247146a3514c177e99f0000ca33e893ea001cce2a5
+      THEOS: ${{ github.workspace }}/theos
+      APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
+    steps:
+      - name: Checkout exact frozen r13 source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: steventaohb/deb
+          ref: f5c41641de769b12f9345b19a74e4d64ca8012d1
+          token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          path: private-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify frozen source identity and manifest
+        run: |
+          set -euo pipefail
+          test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
+          cd private-source/wechatbubbleliquid
+          test "$(sha256sum r13-source.tar.gz | cut -d' ' -f1)" = "$ARCHIVE_SHA"
+          test "$(sha256sum r13-source.tar.gz.sha256 | cut -d' ' -f1)" = "$(printf 'a0ebdf31d48be81c63e5d7247146a3514c177e99f0000ca33e893ea001cce2a5  r13-source.tar.gz\n' | sha256sum | cut -d' ' -f1)"
+          python3 - <<'PY'
+          import json,hashlib,pathlib,tarfile
+          p=pathlib.Path('.')
+          with tarfile.open(p/'r13-source.tar.gz','r:gz') as t:
+            for m in t.getmembers():
+              q=pathlib.PurePosixPath(m.name)
+              assert not q.is_absolute() and '..' not in q.parts and '\\' not in m.name,m.name
+          m=json.loads((p/'source-manifest.json').read_text())
+          assert m['candidate']=='wbl-0.7.2-voice-layout-fallback-r13'
+          assert m['version']=='0.7.2+voice.layout.r13' and m['file_count']==137
+          assert len(m['files'])==137
+          exp={x['sha256']+'  wechatbubbleliquid/'+x['path'] for x in m['files']}
+          exp.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
+          assert set((p/'manifest.sha256').read_text().splitlines())==exp
+          for x in m['files']:
+            b=(p/x['path']).read_bytes(); assert len(b)==x['size'] and hashlib.sha256(b).hexdigest()==x['sha256'],x['path']
+          assert (p/'control').read_text().split('Version:',1)[1].splitlines()[0].strip()==m['version']
+          print('PASS exact source manifest, archive SHA, marker and version')
+          PY
+      - name: Install pinned Theos and iOS cross toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bash build-essential ca-certificates curl fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev clang lld
+          git clone https://github.com/roothide/theos.git "$THEOS"
+          THEOS_SHA=3ac89c984ec652fd16bcd91b33ae16de45ce76fa
+          git -C "$THEOS" fetch --force origin "$THEOS_SHA"
+          git -C "$THEOS" checkout --detach "$THEOS_SHA"
+          test "$(git -C "$THEOS" rev-parse HEAD)" = "$THEOS_SHA"
+          git -C "$THEOS" -c protocol.file.allow=always submodule update --init --recursive
+          mkdir -p "$THEOS/toolchain"
+          curl -fL --retry 3 https://github.com/L1ghtmann/llvm-project/releases/download/main-update_3-eabca92/iOSToolchain-x86_64.tar.xz -o "$RUNNER_TEMP/tc.tar.xz"
+          printf '%s  %s\n' cc9fbc7f8a3f9336f926cd4fb7cc2233a17b2ba40504cc8c0ff3211bd9df27e3 "$RUNNER_TEMP/tc.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/tc.tar.xz" -C "$THEOS/toolchain"
+          git clone https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
+          git -C "$RUNNER_TEMP/sdks" checkout --detach 0222fd5413cf4b9af096f37b4621afa2688572f7
+          mkdir -p "$THEOS/sdks"
+          cp -a "$RUNNER_TEMP/sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/iPhoneOS16.4.sdk"
+          python3 - <<'PY'
+          import plistlib,os,pathlib
+          p=pathlib.Path(os.environ['THEOS'])/'sdks/iPhoneOS16.4.sdk/SDKSettings.plist'
+          d=plistlib.loads(p.read_bytes()); assert d['Version']=='16.4' and d['CanonicalName']=='iphoneos16.4'
+          print('PASS pinned Theos, toolchain, SDK metadata')
+          PY
+      - name: Run full r13 portable and fallback gate
+        run: |
+          set -euo pipefail
+          cd private-source/wechatbubbleliquid
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH"
+          export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
+          export PYTHONPATH=tests PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-build.log"
+          : > "$PRIVATE_BUILD_LOG"
+          if ! python3 -m unittest tests/test_voice_bubble_admission.py tests/test_voice_hook_safety.py tests/test_voice_layout_fallback_r10.py tests/test_voice_layout_fallback_r11.py tests/test_voice_preflight_finalize.py >"$PRIVATE_BUILD_LOG" 2>&1; then
+            echo 'Focused r13 suite failed; diagnostics withheld.'
+            exit 1
+          fi
+          rg -n '^Ran 48 tests ' "$PRIVATE_BUILD_LOG"
+          rg -n '^OK( |$)' "$PRIVATE_BUILD_LOG"
+          test -f tests/test_voice_bubble_admission.py
+          test -f tests/test_voice_hook_safety.py
+          echo 'PASS r13 focused voice fallback suite (48 tests; Apple runtime cases remain explicit skips on Ubuntu)'
+      - name: Strict arm64 and arm64e production syntax gate
+        run: |
+          set -euo pipefail
+          cd private-source/wechatbubbleliquid
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH"
+          export CC="$THEOS/toolchain/linux/iphone/bin/clang"
+          for ARCH in arm64 arm64e; do
+            "$CC" -target "$ARCH-apple-ios15.0" -isysroot "$THEOS/sdks/iPhoneOS16.4.sdk" -fobjc-arc -fblocks -fobjc-exceptions -fexceptions -Wall -Wextra -Werror -Wno-unused-parameter -I./Headers -I./Sources -DRASCAL_WECHATBUBBLELIQUID_VERSION=\"$VERSION\" -fsyntax-only Hooks/*.m Sources/*.m
+          done
+          echo 'PASS strict arm64/arm64e production syntax'
+      - name: Build and verify Ubuntu Rootless DEB
+        run: |
+          set -euo pipefail
+          cd private-source/wechatbubbleliquid
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false
+          make clean THEOS_PACKAGE_SCHEME=rootless
+          make package THEOS_PACKAGE_SCHEME=rootless
+          mapfile -t debs < <(rg --files packages -g '*.deb')
+          test "${#debs[@]}" = 1
+          python3 tests/verify_package.py "${debs[0]}"
+          dpkg-deb -f "${debs[0]}" > "$RUNNER_TEMP/control.txt"
+          dpkg-deb -x "${debs[0]}" "$RUNNER_TEMP/extracted"
+          lipo -archs "$RUNNER_TEMP/extracted/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib" > "$RUNNER_TEMP/archs.txt"
+          test "$(cat "$RUNNER_TEMP/archs.txt")" = 'arm64 arm64e'
+          rg -n "$VERSION|$MARKER" "$RUNNER_TEMP/control.txt" "$RUNNER_TEMP/extracted/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib"
+          dpkg --compare-versions "$(dpkg-deb -f "${debs[0]}" Version)" gt 0.7.2
+      - name: Prepare r13 evidence and release digest
+        run: |
+          set -euo pipefail
+          cd private-source/wechatbubbleliquid
+          mkdir -p "$RUNNER_TEMP/evidence"
+          cp packages/*.deb "$RUNNER_TEMP/evidence/"
+          cp r13-source.tar.gz "$RUNNER_TEMP/evidence/"
+          cp r13-source.tar.gz.sha256 "$RUNNER_TEMP/evidence/"
+          cp "$RUNNER_TEMP/control.txt" "$RUNNER_TEMP/evidence/DEB-CONTROL.txt"
+          cp "$RUNNER_TEMP/archs.txt" "$RUNNER_TEMP/evidence/ARCHITECTURES.txt"
+          cat > "$RUNNER_TEMP/evidence/BUILD-REPORT.md" <<EOF
+          # WBL r13 diagnostic candidate build
+          - Candidate: $MARKER
+          - Version: $VERSION
+          - Source commit: $SOURCE_SHA
+          - Source archive SHA-256: $ARCHIVE_SHA
+          - Environment: Ubuntu 24.04; Rootless; pinned Theos 3ac89c984ec652fd16bcd91b33ae16de45ce76fa; SDK 0222fd5413cf4b9af096f37b4621afa2688572f7; toolchain cc9fbc7f8a3f9336f926cd4fb7cc2233a17b2ba40504cc8c0ff3211bd9df27e3; checkout 11bd71901bbe5b1630ceea73d27597364c9af683
+          - Gates: full r13 portable/fallback tests; strict arm64/arm64e syntax; package verifier; DEB architecture and marker checks
+          - Runtime: Apple runtime/device not executed; no install/respring
+          - Status: diagnostic candidate only; voice is not claimed fixed
+          - Required device evidence: log must show bubble.voice.layoutFallback.local-override-admitted and a voice render attempt
+          EOF
+          (cd "$RUNNER_TEMP/evidence" && sha256sum * > SHA256SUMS)
+      - name: Publish private r13 prerelease assets with digest verification
+        env:
+          TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,urllib.request,urllib.error,urllib.parse
+          base='https://api.github.com/repos/steventaohb/deb'; token=os.environ['TOKEN']; run=os.environ['GITHUB_RUN_ID']; sha=os.environ['SOURCE_SHA']; tag='wbl-0.7.2-voice-layout-fallback-r13-'+run
+          h={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','User-Agent':'wbl-r13-build','X-GitHub-Api-Version':'2022-11-28'}
+          def req(url,data=None,ct='application/json'):
+            hh=dict(h); hh['Content-Type']=ct
+            with urllib.request.urlopen(urllib.request.Request(url,data=data,headers=hh),timeout=120) as r:return json.load(r)
+          try:req(base+'/releases/tags/'+tag); raise RuntimeError('release already exists')
+          except urllib.error.HTTPError as e:
+            if e.code!=404: raise
+          ev=pathlib.Path(os.environ['RUNNER_TEMP'])/'evidence'; files=sorted(p for p in ev.iterdir() if p.is_file())
+          rel=req(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':sha,'name':'WBL r13 diagnostic candidate '+run,'body':'Private diagnostic candidate only. Ubuntu 24.04 Rootless gates passed. No Apple runtime/device/install/respring; voice is not claimed fixed. Device log must show fallback admission and render attempt.','draft':False,'prerelease':True}).encode())
+          assert rel['target_commitish']==sha and rel['prerelease']
+          for p in files:req(rel['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(p.name,safe=''),p.read_bytes(),'application/octet-stream')
+          check=req(base+'/releases/'+str(rel['id'])); assets={a['name']:a for a in check['assets']}; assert set(assets)=={p.name for p in files}
+          for p in files:
+            assert assets[p.name]['size']==p.stat().st_size
+            assert assets[p.name]['digest']=='sha256:'+hashlib.sha256(p.read_bytes()).hexdigest()
+          (pathlib.Path(os.environ['RUNNER_TEMP'])/'RELEASE.json').write_text(json.dumps({'tag':tag,'release_id':rel['id'],'assets':sorted(assets)},indent=2))
+          print('PASS private release asset sizes and SHA-256 digests')
+          PY
+      - name: Preserve failed build log privately
+        if: failure()
+        env:
+          TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os,pathlib,urllib.request,urllib.parse,json,urllib.error
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
+          if not p.exists(): raise SystemExit(0)
+          base='https://api.github.com/repos/steventaohb/deb';h={'Authorization':'Bearer '+os.environ['TOKEN'],'Accept':'application/vnd.github+json','Content-Type':'application/octet-stream','User-Agent':'wbl-r13-failure'}
+          tag='wbl-0.7.2-voice-layout-fallback-r13-failure-'+os.environ['GITHUB_RUN_ID']
+          with urllib.request.urlopen(urllib.request.Request(base+'/releases',data=json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL r13 failed diagnostic build','draft':False,'prerelease':True}).encode(),headers={**h,'Content-Type':'application/json'}),timeout=120) as r:rel=json.load(r)
+          with urllib.request.urlopen(urllib.request.Request(rel['upload_url'].split('{')[0]+'?name=private-build.log',data=p.read_bytes(),headers=h),timeout=120):pass
+          PY
