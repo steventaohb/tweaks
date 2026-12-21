@@ -59,7 +59,7 @@ jobs:
           for x in m['files']:
             b=(p/x['path']).read_bytes(); assert len(b)==x['size'] and hashlib.sha256(b).hexdigest()==x['sha256'],x['path']
           PY
-          rg -q 'wbl-0.7.2-voice-imp-repair-r9' Sources/RascalWeChatBubbleLiquidDiagnostics.m
+          python3 -c "from pathlib import Path; p=Path('Sources/RascalWeChatBubbleLiquidDiagnostics.m'); assert 'wbl-0.7.2-voice-imp-repair-r9' in p.read_text()"
       - name: Install Theos and pinned iOS cross toolchain
         run: |
           set -euo pipefail
