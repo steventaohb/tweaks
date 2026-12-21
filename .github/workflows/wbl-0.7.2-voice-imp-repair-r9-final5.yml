@@ -54,7 +54,8 @@ jobs:
           assert m['file_count']==len(m['files'])
           exp={x['sha256']+'  '+x['path'] for x in m['files']}
           exp.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  source-manifest.json')
-          assert set((p/'manifest.sha256').read_text().splitlines())==exp
+          actual={(line.split('  ',1)[0]+'  '+line.split('  ',1)[1].removeprefix('wechatbubbleliquid/')) for line in (p/'manifest.sha256').read_text().splitlines()}
+          assert actual==exp
           for x in m['files']:
             b=(p/x['path']).read_bytes(); assert len(b)==x['size'] and hashlib.sha256(b).hexdigest()==x['sha256'],x['path']
           PY
