@@ -36,10 +36,10 @@ jobs:
           set -euo pipefail
           test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
           cd private-source/wechatbubbleliquid
-          test "$(sha256sum ../r10-build1-source.tar.gz | cut -d' ' -f1)" = cc4188d03418f74345c5b28500ba967296c1342474ec05ce4eb91f0e3865eeed
+          test "$(sha256sum ../r10-source.tar.gz | cut -d' ' -f1)" = cc4188d03418f74345c5b28500ba967296c1342474ec05ce4eb91f0e3865eeed
           python3 - <<'PY'
           import tarfile,pathlib
-          p=pathlib.Path('../r10-build1-source.tar.gz')
+          p=pathlib.Path('../r10-source.tar.gz')
           with tarfile.open(p,'r:gz') as t:
             for m in t.getmembers():
               q=pathlib.PurePosixPath(m.name)
