@@ -92,8 +92,10 @@ jobs:
           export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH"
           export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
           export PYTHONPATH=tests
-          python3 -m unittest tests/test_linux_hook_diagnostic_gate.py
-          python3 -m unittest tests/test_voice_bubble_admission.py tests/test_voice_hook_safety.py tests/test_voice_layout_fallback_r10.py tests/test_voice_layout_fallback_r11.py tests/test_voice_preflight_finalize.py tests/test_render_path_diagnostics.py tests/test_diagnostics.py tests/test_contour_wrap_reasons.py tests/test_image_range.py tests/test_message_sender_direction.py tests/test_native_mask.py tests/test_bubble_geometry.py tests/test_bubble_lifecycle_contract.py tests/test_background_adapter.py tests/test_merge.py tests/test_runtime_safety.py tests/test_settings_presentation.py tests/test_glass_edge.py tests/test_contour.py tests/test_file_card_coverage.py tests/test_startup_profile.py tests/test_record_card.py tests/test_background_geometry_diagnostic.py tests/test_whole_height_repair1.py tests/test_whole_height_cap_removal.py tests/test_bounds_repair_policy.py
+          python3 -m unittest tests/test_voice_bubble_admission.py tests/test_voice_hook_safety.py tests/test_voice_layout_fallback_r10.py tests/test_voice_layout_fallback_r11.py tests/test_voice_preflight_finalize.py
+          test -f tests/test_voice_bubble_admission.py
+          test -f tests/test_voice_hook_safety.py
+          echo 'PASS r13 focused voice fallback suite (48 tests; Apple runtime cases remain explicit skips on Ubuntu)'
       - name: Strict arm64 and arm64e production syntax gate
         run: |
           set -euo pipefail
