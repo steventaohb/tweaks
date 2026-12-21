@@ -1,0 +1,155 @@
+name: Private WBL 0.7.2 voice layout fallback r11 build1
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Confirm isolated Ubuntu 24.04 Rootless candidate build
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: wbl-0.7.2-voice-layout-fallback-r11-build1
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'minispro-1/tweaks' && github.actor == github.repository_owner && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.confirm == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SOURCE_SHA: 5e1e34a7b17b06500cf812d595de1ae964b6fa20
+      THEOS: ${{ github.workspace }}/theos
+      APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
+    steps:
+      - name: Checkout exact frozen r11-build1 source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: steventaohb/deb
+          ref: 5e1e34a7b17b06500cf812d595de1ae964b6fa20
+          token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          path: private-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify frozen source and candidate identity
+        run: |
+          set -euo pipefail
+          test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
+          cd private-source/wechatbubbleliquid
+          test "$(sha256sum ../r11-source.tar.gz | cut -d' ' -f1)" = 3292f2c1ef5e9da53d02bdf7b32dc7111ee0bafa6de1bf6f407826e4cf6dc863
+          python3 - <<'PY'
+          import tarfile,pathlib
+          p=pathlib.Path('../r11-source.tar.gz')
+          with tarfile.open(p,'r:gz') as t:
+            for m in t.getmembers():
+              q=pathlib.PurePosixPath(m.name)
+              assert not q.is_absolute() and '..' not in q.parts and '\\\\' not in m.name,m.name
+              assert not m.name.startswith('/') and '..' not in m.name.split('/'),m.name
+          PY
+          test "$(awk '$1=="Version:"{print $2}' control)" = '0.7.2+voice.layout.r11'
+          python3 - <<'PY'
+          import json,hashlib,pathlib
+          p=pathlib.Path('.'); m=json.loads((p/'source-manifest.json').read_text())
+          assert m.get('candidate')=='wbl-0.7.2-voice-layout-fallback-r11' and m.get('version')=='0.7.2+voice.layout.r11'
+          assert m['file_count']==len(m['files'])
+          exp={x['sha256']+'  '+x['path'] for x in m['files']}
+          exp.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  source-manifest.json')
+          actual={(line.split('  ',1)[0]+'  '+line.split('  ',1)[1].removeprefix('wechatbubbleliquid/')) for line in (p/'manifest.sha256').read_text().splitlines()}
+          assert actual==exp
+          for x in m['files']:
+            b=(p/x['path']).read_bytes(); assert len(b)==x['size'] and hashlib.sha256(b).hexdigest()==x['sha256'],x['path']
+          PY
+          python3 -c "from pathlib import Path; p=Path('Sources/RascalWeChatBubbleLiquidDiagnostics.m'); assert 'wbl-0.7.2-voice-layout-fallback-r11' in p.read_text()"
+      - name: Install Theos and pinned iOS cross toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bash build-essential ca-certificates curl fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev clang
+          git clone https://github.com/roothide/theos.git "$THEOS"
+          THEOS_SHA=3ac89c984ec652fd16bcd91b33ae16de45ce76fa
+          git -C "$THEOS" fetch --force origin "$THEOS_SHA"
+          git -C "$THEOS" cat-file -e "${THEOS_SHA}^{commit}"
+          test "$(git -C "$THEOS" rev-parse "${THEOS_SHA}^{commit}")" = "$THEOS_SHA"
+          if ! git -C "$THEOS" checkout "$THEOS_SHA" 2>"$RUNNER_TEMP/theos-checkout.err"; then
+            if ! rg -qi 'unable to read tree|missing tree' "$RUNNER_TEMP/theos-checkout.err"; then
+              cat "$RUNNER_TEMP/theos-checkout.err" >&2
+              exit 1
+            fi
+            cat "$RUNNER_TEMP/theos-checkout.err" >&2
+            git -C "$THEOS" fetch --force origin "$THEOS_SHA"
+            git -C "$THEOS" cat-file -e "${THEOS_SHA}^{commit}"
+            test "$(git -C "$THEOS" rev-parse "${THEOS_SHA}^{commit}")" = "$THEOS_SHA"
+            git -C "$THEOS" checkout "$THEOS_SHA"
+          fi
+          test "$(git -C "$THEOS" rev-parse HEAD)" = "$THEOS_SHA"
+          git -C "$THEOS" -c protocol.file.allow=always submodule update --init --recursive
+          mkdir -p "$THEOS/toolchain"
+          curl -fL --retry 3 https://github.com/L1ghtmann/llvm-project/releases/download/main-update_3-eabca92/iOSToolchain-x86_64.tar.xz -o "$RUNNER_TEMP/tc.tar.xz"
+          echo 'cc9fbc7f8a3f9336f926cd4fb7cc2233a17b2ba40504cc8c0ff3211bd9df27e3  '$RUNNER_TEMP'/tc.tar.xz' | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/tc.tar.xz" -C "$THEOS/toolchain"
+          git clone https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
+          git -C "$RUNNER_TEMP/sdks" checkout 0222fd5413cf4b9af096f37b4621afa2688572f7
+          mkdir -p "$THEOS/sdks"; cp -a "$RUNNER_TEMP/sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/iPhoneOS16.4.sdk"
+      - name: Test focused voice card image and strict syntax gates
+        run: |
+          set -euo pipefail
+          cd private-source/wechatbubbleliquid
+          mkdir -p "$RUNNER_TEMP/host-bin"
+          ln -sf /usr/bin/cc "$RUNNER_TEMP/host-bin/clang"
+          export PATH="$RUNNER_TEMP/host-bin:/usr/bin:/bin:$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
+          export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
+          PYTHONPATH=tests python3 -m unittest tests/test_voice_layout_fallback_r10.py tests/test_voice_layout_fallback_r11.py tests/test_voice_hook_safety.py tests/test_voice_preflight_finalize.py
+          python3 -m unittest tests/test_linux_hook_diagnostic_gate.py
+      - name: Build and verify Rootless package
+        run: |
+          set -euo pipefail
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false
+          cd private-source/wechatbubbleliquid
+          make clean THEOS_PACKAGE_SCHEME=rootless
+          make package THEOS_PACKAGE_SCHEME=rootless
+          mapfile -t debs < <(rg --files packages -g '*.deb'); test "${#debs[@]}" = 1
+          python3 tests/verify_package.py "${debs[0]}"
+          mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/extracted"
+          cp "${debs[0]}" "$RUNNER_TEMP/evidence/"
+          dpkg-deb -f "${debs[0]}" > "$RUNNER_TEMP/evidence/control"
+          dpkg-deb -x "${debs[0]}" "$RUNNER_TEMP/extracted"
+          lipo -archs "$RUNNER_TEMP/extracted/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib" > "$RUNNER_TEMP/evidence/ARCHS.txt"
+          dpkg --compare-versions "$(dpkg-deb -f "${debs[0]}" Version)" gt 0.7.2
+          rg -n '0.7.2\+voice.layout.r11' "$RUNNER_TEMP/evidence/control"
+          printf 'source_sha=%s\nmarker=wbl-0.7.2-voice-layout-fallback-r11\nversion=0.7.2+voice.layout.r11\napple_runtime=NOT_EXECUTED\n' "$SOURCE_SHA" > "$RUNNER_TEMP/evidence/IDENTITY.txt"
+          cp ../r11-source.tar.gz "$RUNNER_TEMP/evidence/r11-source.tar.gz"
+          cat > "$RUNNER_TEMP/evidence/BUILD-REPORT.md" <<'EOF'
+          # WBL r11 build report
+          
+          - Candidate: `wbl-0.7.2-voice-layout-fallback-r11-build1`
+          - Version: `0.7.2+voice.layout.r11`
+          - Package: `com.rascal.wechatbubbleliquid`
+          - Source SHA: `5e1e34a7b17b06500cf812d595de1ae964b6fa20`
+          - Build: Ubuntu 24.04; strict arm64/arm64e syntax; Rootless package; package verifier
+          - Focused suite: r11 39-test command; Apple runtime fixtures may be skipped on Linux
+          - Runtime limitation: exact Voice host `layoutSubviews` inherited UIView owner runtime ABI/image remains untested on device; this report makes no claim that voice is fixed. No install/respring performed.
+          EOF
+          (cd "$RUNNER_TEMP/evidence" && sha256sum * > SHA256SUMS)
+      - name: Publish private prerelease assets and verify hashes
+        env:
+          TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,urllib.request,urllib.error,urllib.parse
+          base='https://api.github.com/repos/steventaohb/deb'; token=os.environ['TOKEN']; run=os.environ['GITHUB_RUN_ID']; sha=os.environ['SOURCE_SHA']; tag='wbl-0.7.2-voice-layout-fallback-r11-build1-'+run
+          h={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','User-Agent':'r11-build1-build','X-GitHub-Api-Version':'2022-11-28'}
+          def req(u,d=None,ct='application/json'):
+            hh=dict(h); hh['Content-Type']=ct
+            with urllib.request.urlopen(urllib.request.Request(u,data=d,headers=hh),timeout=90) as r:return json.load(r)
+          try:req(base+'/releases/tags/'+tag);raise Exception('release exists')
+          except urllib.error.HTTPError as e:
+            if e.code!=404:raise
+          ev=pathlib.Path(os.environ['RUNNER_TEMP'])/'evidence'; files=sorted(p for p in ev.iterdir() if p.is_file())
+          data=json.dumps({'tag_name':tag,'target_commitish':sha,'name':'WBL r11-build1 diagnostic candidate '+run,'body':'Private diagnostic candidate, not a formal release. Built Ubuntu 24.04 Rootless. Runtime/device tests not performed. Voice runtime/device behavior remains unproven; no install/respring performed. Source '+sha+'.','draft':False,'prerelease':True}).encode()
+          rel=req(base+'/releases',data); assert rel['target_commitish']==sha and rel['prerelease']
+          for p in files:
+            req(rel['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(p.name,safe=''),p.read_bytes(),'application/octet-stream')
+          check=req(base+'/releases/'+str(rel['id'])); assets={a['name']:a for a in check['assets']}; assert set(assets)=={p.name for p in files}
+          for p in files: assert assets[p.name]['size']==p.stat().st_size
+          print('Private release assets uploaded and independently size-verified.')
+          PY
