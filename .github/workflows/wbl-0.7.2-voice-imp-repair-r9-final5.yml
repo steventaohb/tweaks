@@ -94,9 +94,12 @@ jobs:
         run: |
           set -euo pipefail
           cd private-source/wechatbubbleliquid
-          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH" RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
+          mkdir -p "$RUNNER_TEMP/host-bin"
+          ln -sf /usr/bin/cc "$RUNNER_TEMP/host-bin/clang"
+          export PATH="$RUNNER_TEMP/host-bin:/usr/bin:/bin:$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
+          export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
           PYTHONPATH=tests python3 -m unittest tests/test_image_range.py tests/test_voice_hook_safety.py tests/test_voice_bubble_admission.py tests/test_diagnostics.py tests/test_r4_file_voice_candidate.py tests/test_auto_material.py tests/test_abi_image_diagnostic.py tests/test_r9_final4_paths.py tests/test_voice_preflight_finalize.py
-          RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" python3 -m unittest tests/test_linux_hook_diagnostic_gate.py
+          python3 -m unittest tests/test_linux_hook_diagnostic_gate.py
       - name: Build and verify Rootless package
         run: |
           set -euo pipefail
