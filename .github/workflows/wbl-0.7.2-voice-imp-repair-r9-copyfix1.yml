@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      SOURCE_SHA: cbf95ac2e534f3a4a9ed8e89e00441e6a76d132
+      SOURCE_SHA: a6c43cd2c86a9c67237d9d3ab8f865bd9d707827
       THEOS: ${{ github.workspace }}/theos
       APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
     steps:
@@ -36,7 +36,7 @@ jobs:
           set -euo pipefail
           test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
           cd private-source/wechatbubbleliquid
-          test "$(sha256sum ../r9-copyfix1-source.tar.gz | cut -d' ' -f1)" = af0500edf937b02314d79315b14b1bb5ec0a4cd4f324f0f85a41da25023525bb
+          test "$(sha256sum ../r9-copyfix1-source.tar.gz | cut -d' ' -f1)" = 6822ca015493ccb6644f898b7c99ac3b08b646974496ab4023e322a48b301e19
           python3 - <<'PY'
           import tarfile,pathlib
           p=pathlib.Path('../r9-copyfix1-source.tar.gz')
