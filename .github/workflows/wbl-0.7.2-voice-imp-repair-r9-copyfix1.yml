@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: steventaohb/deb
-          ref: cbf95ac2e534f3a4a9ed8e89e00441e6a76d132
+          ref: candidates/wbl-0.7.2-voice-imp-repair-r9-copyfix1
           token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
           path: private-source
           persist-credentials: false
