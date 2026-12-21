@@ -1,3 +1,4 @@
+# r13 corrected source pin and private gate log capture
 name: WBL r13 voice layout fallback diagnostic build
 on:
   workflow_dispatch:
