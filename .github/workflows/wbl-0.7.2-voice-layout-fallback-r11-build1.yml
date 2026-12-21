@@ -36,10 +36,10 @@ jobs:
           set -euo pipefail
           test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
           cd private-source/wechatbubbleliquid
-          test "$(sha256sum ../r11-source.tar.gz | cut -d' ' -f1)" = 3292f2c1ef5e9da53d02bdf7b32dc7111ee0bafa6de1bf6f407826e4cf6dc863
+          test "$(sha256sum r11-source.tar.gz | cut -d' ' -f1)" = 3292f2c1ef5e9da53d02bdf7b32dc7111ee0bafa6de1bf6f407826e4cf6dc863
           python3 - <<'PY'
           import tarfile,pathlib
-          p=pathlib.Path('../r11-source.tar.gz')
+          p=pathlib.Path('r11-source.tar.gz')
           with tarfile.open(p,'r:gz') as t:
             for m in t.getmembers():
               q=pathlib.PurePosixPath(m.name)
@@ -117,7 +117,7 @@ jobs:
           dpkg --compare-versions "$(dpkg-deb -f "${debs[0]}" Version)" gt 0.7.2
           rg -n '0.7.2\+voice.layout.r11' "$RUNNER_TEMP/evidence/control"
           printf 'source_sha=%s\nmarker=wbl-0.7.2-voice-layout-fallback-r11\nversion=0.7.2+voice.layout.r11\napple_runtime=NOT_EXECUTED\n' "$SOURCE_SHA" > "$RUNNER_TEMP/evidence/IDENTITY.txt"
-          cp ../r11-source.tar.gz "$RUNNER_TEMP/evidence/r11-source.tar.gz"
+          cp r11-source.tar.gz "$RUNNER_TEMP/evidence/r11-source.tar.gz"
           cat > "$RUNNER_TEMP/evidence/BUILD-REPORT.md" <<'EOF'
           # WBL r11 build report
           
