@@ -21,7 +21,7 @@ jobs:
       SOURCE_SHA: dedab9d299d1b6ff69eb7e00d621de35fd8fe84b
       VERSION: 0.7.2+voice.layout.r14
       MARKER: wbl-0.7.2-voice-layout-fallback-r14
-      ARCHIVE_SHA: bf9e2e76849d7d84af13113e84354aec8abcb4f4e00f9bdaa5a33d5cc6e1d863
+      ARCHIVE_SHA: bf9e2e76849d7d84af13113e84354aec8abcb4f4e00f9b610430b776b43a153d
       THEOS: ${{ github.workspace }}/theos
       APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
     steps:
@@ -36,7 +36,16 @@ jobs:
           fetch-depth: 1
       - name: Verify frozen source identity and manifest
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          DEBUG_LOG="$RUNNER_TEMP/r14-verifier-debug.log"
+          exec >"$DEBUG_LOG" 2>&1
+          trap 'rc=$?; printf "\nVERIFIER_STEP_RESULT rc=%s line=%s command=%s\n" "$rc" "$LINENO" "$BASH_COMMAND"; exit "$rc"' ERR
+          set -x
+          printf "VERIFIER_META pwd=%s\n" "$PWD"
+          printf "VERIFIER_META runner_repo=%s head=%s\n" "$(git rev-parse --show-toplevel)" "$(git rev-parse HEAD)"
+          git status --short
+          printf "VERIFIER_META source_head=%s\n" "$(git -C private-source rev-parse HEAD)"
+          git -C private-source status --short
           test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
           cd private-source/wechatbubbleliquid
           test "$(sha256sum r14-source.tar.gz | cut -d' ' -f1)" = "$ARCHIVE_SHA"
@@ -216,9 +225,12 @@ jobs:
           python3 - <<'PY'
           import os,pathlib,urllib.request,urllib.parse,json,urllib.error
           p=pathlib.Path(os.environ['RUNNER_TEMP'])/'private-build.log'
-          if not p.exists(): raise SystemExit(0)
+          debug=pathlib.Path(os.environ['RUNNER_TEMP'])/'r14-verifier-debug.log'
+          if not p.exists() and not debug.exists(): raise SystemExit(0)
           base='https://api.github.com/repos/steventaohb/deb';h={'Authorization':'Bearer '+os.environ['TOKEN'],'Accept':'application/vnd.github+json','Content-Type':'application/octet-stream','User-Agent':'wbl-r14-failure'}
           tag='wbl-0.7.2-voice-layout-fallback-r14-failure-'+os.environ['GITHUB_RUN_ID']
           with urllib.request.urlopen(urllib.request.Request(base+'/releases',data=json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WBL r14 failed diagnostic build','draft':False,'prerelease':True}).encode(),headers={**h,'Content-Type':'application/json'}),timeout=120) as r:rel=json.load(r)
-          with urllib.request.urlopen(urllib.request.Request(rel['upload_url'].split('{')[0]+'?name=private-build.log',data=p.read_bytes(),headers=h),timeout=120):pass
+          for f in (p,debug):
+            if f.exists():
+              with urllib.request.urlopen(urllib.request.Request(rel['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(f.name),data=f.read_bytes(),headers=h),timeout=120):pass
           PY
