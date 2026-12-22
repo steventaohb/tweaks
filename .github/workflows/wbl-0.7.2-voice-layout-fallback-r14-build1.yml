@@ -42,8 +42,8 @@ jobs:
           trap 'rc=$?; printf "\nVERIFIER_STEP_RESULT rc=%s line=%s command=%s\n" "$rc" "$LINENO" "$BASH_COMMAND"; exit "$rc"' ERR
           set -x
           printf "VERIFIER_META pwd=%s\n" "$PWD"
-          printf "VERIFIER_META runner_repo=%s head=%s\n" "$(git rev-parse --show-toplevel)" "$(git rev-parse HEAD)"
-          git status --short
+          printf "VERIFIER_META runner_repo=%s head=%s\n" "$(git -C private-source rev-parse --show-toplevel)" "$(git -C private-source rev-parse HEAD)"
+          git -C private-source status --short
           printf "VERIFIER_META source_head=%s\n" "$(git -C private-source rev-parse HEAD)"
           git -C private-source status --short
           test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
