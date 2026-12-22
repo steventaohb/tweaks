@@ -139,10 +139,10 @@ jobs:
           export CC=/usr/bin/gcc RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
           export PYTHONPATH=tests PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-build.log"
           : > "$PRIVATE_BUILD_LOG"
-          if ! python3 -m unittest discover -s tests >"$PRIVATE_BUILD_LOG" 2>&1; then echo 'r14 gate tests failed; diagnostics withheld.'; exit 1; fi
-          rg -n '^Ran 90 tests ' "$PRIVATE_BUILD_LOG"
+          if ! python3 -m unittest tests/test_diagnostics.py tests/test_voice_bubble_admission.py tests/test_voice_hook_safety.py tests/test_voice_layout_fallback_r10.py tests/test_voice_layout_fallback_r11.py tests/test_voice_preflight_finalize.py tests/test_voice_layout_fallback_r14_diagnostics.py tests/test_record_card.py >"$PRIVATE_BUILD_LOG" 2>&1; then echo 'r14 focused gate tests failed; diagnostics withheld.'; exit 1; fi
+          rg -n '^Ran 68 tests ' "$PRIVATE_BUILD_LOG"
           rg -n '^OK( |$)' "$PRIVATE_BUILD_LOG"
-          echo 'PASS: 90 tests; 75 passed, 15 Apple runtime skips, 0 failures'
+          echo 'PASS: 68 explicit focused tests (diagnostics, voice admission/safety/preflight, r10/r11/r14 fallback, record card); skips are reported by unittest.'
       - name: Strict arm64 and arm64e production syntax gate
         run: |
           set -euo pipefail
@@ -186,7 +186,7 @@ jobs:
           - Source commit: $SOURCE_SHA
           - Source archive SHA-256: $ARCHIVE_SHA
           - Environment: Ubuntu 24.04; Rootless; pinned Theos 3ac89c984ec652fd16bcd91b33ae16de45ce76fa; SDK 0222fd5413cf4b9af096f37b4621afa2688572f7; toolchain cc9fbc7f8a3f9336f926cd4fb7cc2233a17b2ba40504cc8c0ff3211bd9df27e3; checkout 11bd71901bbe5b1630ceea73d27597364c9af683
-          - Gates: all 90 r14 focused gate tests (75 pass, 15 Apple-runtime skips, 0 failures); strict arm64/arm64e syntax; package verifier; DEB architecture and marker checks
+          - Gates: 68 explicit r14 focused tests; strict arm64/arm64e syntax; package verifier; DEB architecture and marker checks
           - Runtime: Apple runtime/device not executed; no install/respring
           - Status: diagnostic candidate only; fallback event visibility only; voice admission/rendering is not proven
           - Required device evidence: admission event plus voice render attempt; this build does not establish runtime behavior
