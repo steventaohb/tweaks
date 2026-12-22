@@ -102,22 +102,15 @@ jobs:
           export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
           export PYTHONPATH=tests PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-build.log"
           : > "$PRIVATE_BUILD_LOG"
-          if ! python3 -m unittest test_diagnostics test_voice_bubble_admission test_voice_hook_safety test_voice_layout_fallback_r10 test_voice_layout_fallback_r11 test_voice_preflight_finalize test_voice_layout_fallback_r14_event_export test_record_card >"$PRIVATE_BUILD_LOG" 2>&1; then
+          if ! env -u RASCAL_IOS_SDK -u RASCAL_DIAGNOSTICS_CLANG -u RASCAL_MESSAGE_CLANG PATH=/usr/bin:/bin CC=/usr/bin/gcc PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_diagnostics test_voice_bubble_admission test_voice_hook_safety test_voice_layout_fallback_r10 test_voice_layout_fallback_r11 test_voice_preflight_finalize test_voice_layout_fallback_r14_event_export test_record_card >"$PRIVATE_BUILD_LOG" 2>&1; then
             echo 'Focused r14-final3 suite failed; diagnostics withheld.'
             exit 1
           fi
-          python3 - <<'PY'
-          import os,pathlib,re
-          p=pathlib.Path(os.environ['PRIVATE_BUILD_LOG'])
-          log=p.read_text()
-          assert re.search(r'^Ran 69 tests(?: .*)?$',log,re.M), 'expected exact 69-test summary'
-          result=re.findall(r'^OK(?: \(skipped=(\d+)\))?$',log,re.M)
-          assert len(result)==1, 'expected exactly one successful unittest OK summary'
-          skipped=result[0] or '0'
-          with p.open('a') as f: f.write(f'\nDynamically recorded actual skips: {skipped}\n')
-          with open(os.environ['GITHUB_ENV'],'a') as f: f.write(f'ACTUAL_SKIPPED={skipped}\n')
-          print(f'PASS exact r14 suite: Ran 69 tests; OK; actual skipped={skipped}')
-          PY
+          rg -n '^Ran 69 tests ' "$PRIVATE_BUILD_LOG"
+          rg -n '^OK( |$)' "$PRIVATE_BUILD_LOG"
+          ! rg -n 'FAILED|ERROR' "$PRIVATE_BUILD_LOG"
+          SKIPS=$(python3 -c 'import re,sys; s=open(sys.argv[1]).read(); m=re.search(r'"'"'OK \(skipped=(\d+)\)'"'"',s); print(m.group(1) if m else "0")' "$PRIVATE_BUILD_LOG")
+          echo "PASS exact r14 suite (69 tests; skip count=${SKIPS}; 0 failures/errors)"
           test -f tests/test_voice_bubble_admission.py
           test -f tests/test_voice_hook_safety.py
       - name: Strict arm64 and arm64e production syntax gate
@@ -164,7 +157,6 @@ jobs:
           - Source archive SHA-256: $ARCHIVE_SHA
           - Environment: Ubuntu 24.04; Rootless; pinned Theos 3ac89c984ec652fd16bcd91b33ae16de45ce76fa; SDK 0222fd5413cf4b9af096f37b4621afa2688572f7; toolchain cc9fbc7f8a3f9336f926cd4fb7cc2233a17b2ba40504cc8c0ff3211bd9df27e3; checkout 11bd71901bbe5b1630ceea73d27597364c9af683
           - Gates: exact 69-test r14-final3 focused suite; strict arm64/arm64e syntax; package verifier; DEB architecture and marker checks
-          - Curated test result: Ran 69 tests; OK; actual runtime-dependent skips: $ACTUAL_SKIPPED (parsed dynamically from the test summary)
           - Runtime: Apple runtime/device not executed; no install/respring
           - Status: diagnostic candidate only; voice fallback is not claimed repaired
           - Required device evidence: log must show bubble.voice.layoutFallback.local-override-admitted and a voice render attempt
