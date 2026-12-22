@@ -102,7 +102,7 @@ jobs:
           export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
           export PYTHONPATH=tests PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-build.log"
           : > "$PRIVATE_BUILD_LOG"
-          if ! PATH=/usr/bin:/bin CC=/usr/bin/gcc PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_diagnostics test_voice_bubble_admission test_voice_hook_safety test_voice_layout_fallback_r10 test_voice_layout_fallback_r11 test_voice_preflight_finalize test_voice_layout_fallback_r14_event_export test_record_card >"$PRIVATE_BUILD_LOG" 2>&1; then
+          if ! env -u RASCAL_IOS_SDK -u RASCAL_DIAGNOSTICS_CLANG -u RASCAL_MESSAGE_CLANG PATH=/usr/bin:/bin CC=/usr/bin/gcc PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_diagnostics test_voice_bubble_admission test_voice_hook_safety test_voice_layout_fallback_r10 test_voice_layout_fallback_r11 test_voice_preflight_finalize test_voice_layout_fallback_r14_event_export test_record_card >"$PRIVATE_BUILD_LOG" 2>&1; then
             echo 'Focused r14-final3 suite failed; diagnostics withheld.'
             exit 1
           fi
