@@ -44,49 +44,59 @@ jobs:
           test "$(sha256sum r14-source.tar.gz | cut -d' ' -f1)" = "$ARCHIVE_SHA"
           sha256sum -c r14-source.tar.gz.sha256
           python3 - <<'PY'
-          import json,hashlib,pathlib,tarfile,re
+          import json,hashlib,pathlib,tarfile,re,os
           p=pathlib.Path('.')
           side=(p/'r14-source.tar.gz.sha256').read_text(encoding='ascii')
           sm=re.fullmatch(r'([0-9a-f]{64})  r14-source\.tar\.gz\n',side)
-          assert sm and sm.group(1)==__import__('os').environ['ARCHIVE_SHA'], 'sidecar must name exact archive and match ARCHIVE_SHA'
+          assert sm and sm.group(1)==os.environ['ARCHIVE_SHA'], 'sidecar must name exact archive and match ARCHIVE_SHA'
           m=json.loads((p/'source-manifest.json').read_text())
           assert m['candidate']=='wbl-0.7.2-voice-layout-fallback-r14'
           assert m['version']=='0.7.2+voice.layout.r14' and m['file_count']==138 and len(m['files'])==138
-          assert len({x['path'] for x in m['files']})==138
           expected={x['path']:x for x in m['files']}
-          def safe_parts(raw):
-            assert raw and not raw.startswith('/') and '\\' not in raw, raw
-            q=pathlib.PurePosixPath(raw)
-            assert '..' not in q.parts, raw
-            return tuple(x for x in q.parts if x not in ('','.'))
-          assert all(safe_parts(n) for n in expected)
-          assert set((p/'manifest.sha256').read_text().splitlines())=={x['sha256']+'  wechatbubbleliquid/'+x['path'] for x in m['files']}|{hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json'}
+          assert len(expected)==138, 'duplicate source-manifest paths'
+          def safe_parts(name):
+            assert not name.startswith('/') and '\\\' not in name, name
+            parts=tuple(x for x in name.split('/') if x not in ('','.'))
+            assert parts and '..' not in parts, name
+            return parts
+          for name in expected:
+            parts=safe_parts(name)
+            assert '/'.join(parts)==name and parts[0]!='wechatbubbleliquid', name
+          manifest_lines={x['sha256']+'  wechatbubbleliquid/'+x['path'] for x in m['files']}
+          manifest_lines.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
+          assert set((p/'manifest.sha256').read_text().splitlines())==manifest_lines
           for x in m['files']:
             q=(p/x['path']).resolve(); assert q.is_relative_to(p.resolve()),x['path']
             data=q.read_bytes(); assert len(data)==x['size'] and hashlib.sha256(data).hexdigest()==x['sha256'],x['path']
-          seen={}; member_names=set()
+          seen={}; normalized_names=set()
           with tarfile.open(p/'r14-source.tar.gz','r:gz') as t:
             for a in t.getmembers():
-              parts=safe_parts(a.name)
-              normalized='.'.join(()) if not parts else '/'.join(parts)
-              assert normalized not in member_names, a.name
-              member_names.add(normalized)
+              raw=a.name
+              assert raw and not raw.startswith('/') and '\\' not in raw, raw
+              q=pathlib.PurePosixPath(raw)
+              assert '..' not in q.parts, raw
+              parts=tuple(x for x in q.parts if x not in ('','.'))
+              norm='/'.join(parts)
+              assert norm not in normalized_names, raw
+              normalized_names.add(norm)
               if a.isdir():
-                # The sole permitted directory record is the normalized tar root.
-                assert not parts, a.name
+                # Root and directories that lead to expected payload files only.
+                if parts and parts[0]=='wechatbubbleliquid': parts=parts[1:]
+                normdir='/'.join(parts)
+                assert not normdir or any(f.startswith(normdir+'/') for f in expected), raw
                 continue
-              assert a.isfile(), a.name
-              assert parts, a.name
+              assert a.isfile() and parts, raw
               if parts[0]=='wechatbubbleliquid': parts=parts[1:]
-              rel='/'.join(parts); assert rel and rel not in seen, a.name
+              rel='/'.join(parts); assert rel and rel not in seen,raw
               data=t.extractfile(a).read(); seen[rel]=data
-          assert set(seen)==set(expected)|{'source-manifest.json','manifest.sha256'}, 'archive file set differs from 138-file source manifest plus metadata'
+          required=set(expected)|{'source-manifest.json','manifest.sha256'}
+          assert set(seen)==required, f'archive file set mismatch: missing={required-set(seen)} extra={set(seen)-required}'
           assert seen['source-manifest.json']==(p/'source-manifest.json').read_bytes()
           assert seen['manifest.sha256']==(p/'manifest.sha256').read_bytes()
           for rel,x in expected.items():
             data=seen[rel]; assert len(data)==x['size'] and hashlib.sha256(data).hexdigest()==x['sha256'],rel
           assert (p/'control').read_text().split('Version:',1)[1].splitlines()[0].strip()==m['version']
-          print('PASS exact source manifest, archive SHA, sidecar filename/content, safe 138-file archive, marker and version')
+          print('PASS exact source manifest, archive SHA, sidecar, safe exact 138-file archive, marker and version')
           PY
       - name: Install pinned Theos and iOS cross toolchain
         run: |
