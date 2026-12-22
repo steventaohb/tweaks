@@ -72,8 +72,8 @@ jobs:
               assert normalized not in member_names, a.name
               member_names.add(normalized)
               if a.isdir():
-                # Tar directory records are structural only; ./ normalizes to root.
-                # They never enter the payload set and cannot carry file bytes.
+                # The sole permitted directory record is the normalized tar root.
+                assert not parts, a.name
                 continue
               assert a.isfile(), a.name
               assert parts, a.name
