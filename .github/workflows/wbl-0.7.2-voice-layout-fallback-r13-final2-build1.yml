@@ -93,7 +93,7 @@ jobs:
           export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
           export PYTHONPATH=tests PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-build.log"
           : > "$PRIVATE_BUILD_LOG"
-          if ! python3 -m unittest tests/test_voice_bubble_admission.py tests/test_voice_hook_safety.py tests/test_voice_layout_fallback_r10.py tests/test_voice_layout_fallback_r11.py tests/test_voice_preflight_finalize.py tests/test_bubble_lifecycle_contract.py:BubbleLifecycleContracts.test_whole_renderer_byte_identity tests/test_voice_bubble_admission.py:VoiceBubbleAdmissionTests.test_exact_production_fixture_syntax_arm64_and_arm64e tests/test_whole_height_repair1.py:WholeHeightRepair1Tests.test_contour_mask_voice_card_are_byte_frozen >"$PRIVATE_BUILD_LOG" 2>&1; then
+          if ! python3 -m unittest tests/test_voice_bubble_admission.py tests/test_voice_hook_safety.py tests/test_voice_layout_fallback_r10.py tests/test_voice_layout_fallback_r11.py tests/test_voice_preflight_finalize.py test_bubble_lifecycle_contract.BubbleLifecycleContracts.test_whole_renderer_byte_identity test_voice_bubble_admission.VoiceBubbleAdmissionTests.test_exact_production_fixture_syntax_arm64_and_arm64e test_whole_height_repair1.WholeHeightRepair1Tests.test_contour_mask_voice_card_are_byte_frozen >"$PRIVATE_BUILD_LOG" 2>&1; then
             echo 'Focused r13 suite failed; diagnostics withheld.'
             exit 1
           fi
