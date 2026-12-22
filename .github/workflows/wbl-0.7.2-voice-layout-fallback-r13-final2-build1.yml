@@ -67,8 +67,10 @@ jobs:
               q=pathlib.PurePosixPath(raw)
               assert '..' not in q.parts,raw
               parts=tuple(x for x in q.parts if x not in ('','.'))
-              assert a.isfile() and parts and parts[0]=='wechatbubbleliquid',raw
-              rel='/'.join(parts[1:]); assert rel and rel not in seen,raw
+              assert a.isfile() and parts and parts[0] in ('.','wechatbubbleliquid'),raw
+              if parts[0]=='.': parts=parts[1:]
+              else: parts=parts[1:]
+              rel='/'.join(parts); assert rel and rel not in seen,raw
               data=t.extractfile(a).read(); seen[rel]=data
           assert set(seen)==set(expected)|{'source-manifest.json','manifest.sha256'}, 'archive file set differs from 137-file source manifest plus metadata'
           assert seen['source-manifest.json']==(p/'source-manifest.json').read_bytes()
