@@ -21,7 +21,7 @@ jobs:
       SOURCE_SHA: dedab9d299d1b6ff69eb7e00d621de35fd8fe84b
       VERSION: 0.7.2+voice.layout.r14
       MARKER: wbl-0.7.2-voice-layout-fallback-r14
-      ARCHIVE_SHA: bf9e2e76849d7d84af13113e84354aec8abcb4f4e00f9b610430b776b43a153d
+      ARCHIVE_SHA: bf9e2e76849d7d84af13113e84354aec8abcb4f4e00f9bdaa5a33d5cc6e1d863
       THEOS: ${{ github.workspace }}/theos
       APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
     steps:
@@ -55,7 +55,7 @@ jobs:
           expected={x['path']:x for x in m['files']}
           assert len(expected)==138, 'duplicate source-manifest paths'
           def safe_parts(name):
-            assert not name.startswith('/') and '\\\' not in name, name
+            assert not name.startswith('/') and chr(92) not in name, name
             parts=tuple(x for x in name.split('/') if x not in ('','.'))
             assert parts and '..' not in parts, name
             return parts
@@ -72,7 +72,7 @@ jobs:
           with tarfile.open(p/'r14-source.tar.gz','r:gz') as t:
             for a in t.getmembers():
               raw=a.name
-              assert raw and not raw.startswith('/') and '\\' not in raw, raw
+              assert raw and not raw.startswith('/') and chr(92) not in raw, raw
               q=pathlib.PurePosixPath(raw)
               assert '..' not in q.parts, raw
               parts=tuple(x for x in q.parts if x not in ('','.'))
@@ -80,7 +80,6 @@ jobs:
               assert norm not in normalized_names, raw
               normalized_names.add(norm)
               if a.isdir():
-                # Root and directories that lead to expected payload files only.
                 if parts and parts[0]=='wechatbubbleliquid': parts=parts[1:]
                 normdir='/'.join(parts)
                 assert not normdir or any(f.startswith(normdir+'/') for f in expected), raw
