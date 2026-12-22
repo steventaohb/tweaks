@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      SOURCE_SHA: 5cb05598c74dea6677feea65c7a311878c1cb20f
+      SOURCE_SHA: 025dbafb04bcd6ee9394df419f32467f547c3eed
       VERSION: 0.7.2+voice.layout.r13
       MARKER: wbl-0.7.2-voice-layout-fallback-r13
-      ARCHIVE_SHA: 33af088424702cf75eac8311a11d787a32e00f4a2eb5d9b7a6593c1580f58ab3
+      ARCHIVE_SHA: d7cecba2a250733bd7fdc18babd968437ee4b2a2335e30c9b99333128bd16ff7
       THEOS: ${{ github.workspace }}/theos
       APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
     steps:
@@ -91,9 +91,12 @@ jobs:
           cd private-source/wechatbubbleliquid
           export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH"
           export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
-          export PYTHONPATH=tests PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-build.log"
+          export PYTHONPATH=tests PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-build.log" PRIVATE_DIAGNOSTICS_LOG="$RUNNER_TEMP/private-diagnostics.log"
           : > "$PRIVATE_BUILD_LOG"
+          : > "$PRIVATE_DIAGNOSTICS_LOG"
+          { echo '[portable C compiler]'; /usr/bin/gcc --version | head -n 1; printf 'resolved gcc: '; command -v gcc; } >> "$PRIVATE_DIAGNOSTICS_LOG"
           if ! python3 -m unittest tests/test_voice_bubble_admission.py tests/test_voice_hook_safety.py tests/test_voice_layout_fallback_r10.py tests/test_voice_layout_fallback_r11.py tests/test_voice_preflight_finalize.py test_bubble_lifecycle_contract.BubbleLifecycleContracts.test_whole_renderer_byte_identity test_voice_bubble_admission.VoiceBubbleAdmissionTests.test_exact_production_fixture_syntax_arm64_and_arm64e test_whole_height_repair1.WholeHeightRepair1Tests.test_contour_mask_voice_card_are_byte_frozen >"$PRIVATE_BUILD_LOG" 2>&1; then
+            { echo; echo '[private portable C compiler diagnostics]'; cat "$PRIVATE_DIAGNOSTICS_LOG"; } >> "$PRIVATE_BUILD_LOG"
             echo 'Focused r13 suite failed; diagnostics withheld.'
             exit 1
           fi
