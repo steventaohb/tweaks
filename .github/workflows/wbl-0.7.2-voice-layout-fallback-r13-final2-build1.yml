@@ -40,25 +40,43 @@ jobs:
           test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
           cd private-source/wechatbubbleliquid
           test "$(sha256sum r13-source.tar.gz | cut -d' ' -f1)" = "$ARCHIVE_SHA"
-          test "$(sha256sum r13-source.tar.gz.sha256 | cut -d' ' -f1)" = 'd0cf71616c480e92dcfd418bbb516543be3bde700cc20cd0ad0cac1effd65116'
+          test -f r13-source.tar.gz && test ! -L r13-source.tar.gz
+          test "$(sha256sum r13-source.tar.gz | cut -d' ' -f1)" = "$ARCHIVE_SHA"
+          (cd private-source/wechatbubbleliquid && sha256sum -c r13-source.tar.gz.sha256)
           python3 - <<'PY'
-          import json,hashlib,pathlib,tarfile
+          import json,hashlib,pathlib,tarfile,re
           p=pathlib.Path('.')
-          with tarfile.open(p/'r13-source.tar.gz','r:gz') as t:
-            for m in t.getmembers():
-              q=pathlib.PurePosixPath(m.name)
-              assert not q.is_absolute() and '..' not in q.parts and '\\' not in m.name,m.name
+          side=(p/'r13-source.tar.gz.sha256').read_text(encoding='ascii')
+          sm=re.fullmatch(r'([0-9a-f]{64})  r13-source\.tar\.gz\n',side)
+          assert sm and sm.group(1)==__import__('os').environ['ARCHIVE_SHA'], 'sidecar must name exact archive and match ARCHIVE_SHA'
           m=json.loads((p/'source-manifest.json').read_text())
           assert m['candidate']=='wbl-0.7.2-voice-layout-fallback-r13'
-          assert m['version']=='0.7.2+voice.layout.r13' and m['file_count']==137
-          assert len(m['files'])==137
-          exp={x['sha256']+'  wechatbubbleliquid/'+x['path'] for x in m['files']}
-          exp.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
-          assert set((p/'manifest.sha256').read_text().splitlines())==exp
+          assert m['version']=='0.7.2+voice.layout.r13' and m['file_count']==137 and len(m['files'])==137
+          assert len({x['path'] for x in m['files']})==137
+          expected={x['path']:x for x in m['files']}
+          assert all(not pathlib.PurePosixPath(n).is_absolute() and '..' not in pathlib.PurePosixPath(n).parts and '\\' not in n for n in expected)
+          assert set((p/'manifest.sha256').read_text().splitlines())=={x['sha256']+'  wechatbubbleliquid/'+x['path'] for x in m['files']}|{hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json'}
           for x in m['files']:
-            b=(p/x['path']).read_bytes(); assert len(b)==x['size'] and hashlib.sha256(b).hexdigest()==x['sha256'],x['path']
+            q=(p/x['path']).resolve(); assert q.is_relative_to(p.resolve()),x['path']
+            data=q.read_bytes(); assert len(data)==x['size'] and hashlib.sha256(data).hexdigest()==x['sha256'],x['path']
+          seen={}
+          with tarfile.open(p/'r13-source.tar.gz','r:gz') as t:
+            for a in t.getmembers():
+              raw=a.name
+              assert not raw.startswith('/') and '\\' not in raw,raw
+              q=pathlib.PurePosixPath(raw)
+              assert '..' not in q.parts,raw
+              parts=tuple(x for x in q.parts if x not in ('','.'))
+              assert a.isfile() and parts and parts[0]=='wechatbubbleliquid',raw
+              rel='/'.join(parts[1:]); assert rel and rel not in seen,raw
+              data=t.extractfile(a).read(); seen[rel]=data
+          assert set(seen)==set(expected)|{'source-manifest.json','manifest.sha256'}, 'archive file set differs from 137-file source manifest plus metadata'
+          assert seen['source-manifest.json']==(p/'source-manifest.json').read_bytes()
+          assert seen['manifest.sha256']==(p/'manifest.sha256').read_bytes()
+          for rel,x in expected.items():
+            data=seen[rel]; assert len(data)==x['size'] and hashlib.sha256(data).hexdigest()==x['sha256'],rel
           assert (p/'control').read_text().split('Version:',1)[1].splitlines()[0].strip()==m['version']
-          print('PASS exact source manifest, archive SHA, marker and version')
+          print('PASS exact source manifest, archive SHA, sidecar filename/content, safe 137-file archive, marker and version')
           PY
       - name: Install pinned Theos and iOS cross toolchain
         run: |
