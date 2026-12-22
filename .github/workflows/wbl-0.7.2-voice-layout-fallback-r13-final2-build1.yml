@@ -40,7 +40,7 @@ jobs:
           test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
           cd private-source/wechatbubbleliquid
           test "$(sha256sum r13-source.tar.gz | cut -d' ' -f1)" = "$ARCHIVE_SHA"
-          test "$(sha256sum r13-source.tar.gz.sha256 | cut -d' ' -f1)" = '4c448b5da5225bacfb0d8a54e2308f7b14af4c0d7408ba238304a2247d0c07c2'
+          test "$(sha256sum r13-source.tar.gz.sha256 | cut -d' ' -f1)" = 'd0cf71616c480e92dcfd418bbb516543be3bde700cc20cd0ad0cac1effd65116'
           python3 - <<'PY'
           import json,hashlib,pathlib,tarfile
           p=pathlib.Path('.')
