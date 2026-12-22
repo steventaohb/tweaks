@@ -39,12 +39,12 @@ jobs:
           set -euo pipefail
           test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
           cd private-source/wechatbubbleliquid
-          test "$(sha256sum r13-source.tar.gz | cut -d' ' -f1)" = "$ARCHIVE_SHA"
-          test "$(sha256sum r13-source.tar.gz.sha256 | cut -d' ' -f1)" = "$(printf '4c448b5da5225bacfb0d8a54e2308f7b14af4c0d7408ba238304a2247d0c07c2  r13-source.tar.gz\n' | sha256sum | cut -d' ' -f1)"
+          test "$(sha256sum r13-final2-source.tar.gz | cut -d' ' -f1)" = "$ARCHIVE_SHA"
+          test "$(sha256sum r13-final2-source.tar.gz.sha256 | cut -d' ' -f1)" = "$(printf '4c448b5da5225bacfb0d8a54e2308f7b14af4c0d7408ba238304a2247d0c07c2  r13-final2-source.tar.gz\n' | sha256sum | cut -d' ' -f1)"
           python3 - <<'PY'
           import json,hashlib,pathlib,tarfile
           p=pathlib.Path('.')
-          with tarfile.open(p/'r13-source.tar.gz','r:gz') as t:
+          with tarfile.open(p/'r13-final2-source.tar.gz','r:gz') as t:
             for m in t.getmembers():
               q=pathlib.PurePosixPath(m.name)
               assert not q.is_absolute() and '..' not in q.parts and '\\' not in m.name,m.name
@@ -134,8 +134,8 @@ jobs:
           cd private-source/wechatbubbleliquid
           mkdir -p "$RUNNER_TEMP/evidence"
           cp packages/*.deb "$RUNNER_TEMP/evidence/"
-          cp r13-source.tar.gz "$RUNNER_TEMP/evidence/"
-          cp r13-source.tar.gz.sha256 "$RUNNER_TEMP/evidence/"
+          cp r13-final2-source.tar.gz "$RUNNER_TEMP/evidence/"
+          cp r13-final2-source.tar.gz.sha256 "$RUNNER_TEMP/evidence/"
           cp "$RUNNER_TEMP/control.txt" "$RUNNER_TEMP/evidence/DEB-CONTROL.txt"
           cp "$RUNNER_TEMP/archs.txt" "$RUNNER_TEMP/evidence/ARCHITECTURES.txt"
           cat > "$RUNNER_TEMP/evidence/BUILD-REPORT.md" <<EOF
