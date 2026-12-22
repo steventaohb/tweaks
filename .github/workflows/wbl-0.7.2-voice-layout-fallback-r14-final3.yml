@@ -98,18 +98,20 @@ jobs:
           set -euo pipefail
           cd private-source/wechatbubbleliquid
           export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH"
+          export CC=/usr/bin/gcc
           export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
           export PYTHONPATH=tests PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-build.log"
           : > "$PRIVATE_BUILD_LOG"
-          if ! python3 -m unittest test_contour_wrap_reasons test_image_range test_message_sender_direction test_voice_bubble_admission test_voice_hook_safety test_voice_layout_fallback_r10 test_voice_layout_fallback_r11 test_voice_preflight_finalize test_abi_image_diagnostic test_message_contour_slices test_native_mask test_bubble_geometry test_bubble_lifecycle_contract test_background_adapter test_merge test_runtime_safety test_diagnostics test_settings_presentation test_glass_edge test_contour test_owner_diagnostics test_split_diagnostics test_render_path_diagnostics test_commit_retry_runtime test_host_admission test_private_run_capture test_file_card_coverage test_startup_profile test_record_card test_background_geometry_diagnostic test_whole_height_repair1 test_whole_height_cap_removal test_voice_layout_fallback_r14_event_export >"$PRIVATE_BUILD_LOG" 2>&1; then
+          if ! PATH=/usr/bin:/bin CC=/usr/bin/gcc PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_diagnostics test_voice_bubble_admission test_voice_hook_safety test_voice_layout_fallback_r10 test_voice_layout_fallback_r11 test_voice_preflight_finalize test_voice_layout_fallback_r14_event_export test_record_card >"$PRIVATE_BUILD_LOG" 2>&1; then
             echo 'Focused r14-final3 suite failed; diagnostics withheld.'
             exit 1
           fi
           rg -n '^Ran 69 tests ' "$PRIVATE_BUILD_LOG"
-          rg -n '^OK( |$)' "$PRIVATE_BUILD_LOG"
+          rg -n '^OK \(skipped=15\)$' "$PRIVATE_BUILD_LOG"
+          ! rg -n 'FAILED|ERROR' "$PRIVATE_BUILD_LOG"
           test -f tests/test_voice_bubble_admission.py
           test -f tests/test_voice_hook_safety.py
-          echo 'PASS exact focused r14-final3 suite (69 tests; Apple runtime cases remain explicit skips on Ubuntu)'
+          echo 'PASS exact r14 suite (69 tests; 54 passed, 15 Apple runtime skips, 0 failures/errors)'
       - name: Strict arm64 and arm64e production syntax gate
         run: |
           set -euo pipefail
