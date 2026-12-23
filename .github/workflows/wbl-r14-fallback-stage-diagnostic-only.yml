@@ -20,7 +20,7 @@ jobs:
     env:
       SOURCE_SHA: 3da9bdcbb693aa71f7fb73409ecdcc9d4865bd8e
       VERSION: 0.7.3+voice.owner.diag.r1
-      MARKER: wbl-0.7.2-voice-layout-fallback-r14-owned-diag-r1
+      MARKER: wbl-0.7.2-voice-owned-layout-diagnostic-r1
       ARCHIVE_SHA: 65f134f67ccbdc44afc422405b7623d8327181872b7c6c9fb755c1f8ad512ba1
       THEOS: ${{ github.workspace }}/theos
       APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
@@ -55,7 +55,7 @@ jobs:
           m=json.loads((p/'source-manifest.json').read_text())
           expected={x['path'] for x in m['files']}|{'source-manifest.json','manifest.sha256'}
           assert names==expected,(names-expected,expected-names)
-          assert m['candidate']=='wbl-0.7.2-voice-layout-fallback-r14-owned-diag-r1' and m['version']=='0.7.3+voice.owner.diag.r1'
+          assert m['candidate']=='wbl-0.7.2-voice-owned-layout-diagnostic-r1' and m['version']=='0.7.3+voice.owner.diag.r1'
           assert m['file_count']==len(m['files'])==139
           exp={x['sha256']+'  wechatbubbleliquid/'+x['path'] for x in m['files']}
           exp.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
