@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      SOURCE_SHA: 3501bca136b04ec1262a20dd4d34c288bf81d30d
-      VERSION: 0.7.2+voice.owner.diag.r1
+      SOURCE_SHA: 3da9bdcbb693aa71f7fb73409ecdcc9d4865bd8e
+      VERSION: 0.7.3+voice.owner.diag.r1
       MARKER: wbl-0.7.2-voice-layout-fallback-r14-owned-diag-r1
-      ARCHIVE_SHA: 31420be9874ad0ac135671b55484bf8ec439fa0059355cf9c376f354ec2b60d5
+      ARCHIVE_SHA: 65f134f67ccbdc44afc422405b7623d8327181872b7c6c9fb755c1f8ad512ba1
       THEOS: ${{ github.workspace }}/theos
       APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
     steps:
@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: steventaohb/deb
-          ref: 3501bca136b04ec1262a20dd4d34c288bf81d30d
+          ref: 3da9bdcbb693aa71f7fb73409ecdcc9d4865bd8e
           token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
           path: private-source
           persist-credentials: false
@@ -55,7 +55,7 @@ jobs:
           m=json.loads((p/'source-manifest.json').read_text())
           expected={x['path'] for x in m['files']}|{'source-manifest.json','manifest.sha256'}
           assert names==expected,(names-expected,expected-names)
-          assert m['candidate']=='wbl-0.7.2-voice-layout-fallback-r14-owned-diag-r1' and m['version']=='0.7.2+voice.owner.diag.r1'
+          assert m['candidate']=='wbl-0.7.2-voice-layout-fallback-r14-owned-diag-r1' and m['version']=='0.7.3+voice.owner.diag.r1'
           assert m['file_count']==len(m['files'])==139
           exp={x['sha256']+'  wechatbubbleliquid/'+x['path'] for x in m['files']}
           exp.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
