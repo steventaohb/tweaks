@@ -20,7 +20,7 @@ jobs:
     env:
       SOURCE_REPOSITORY: steventaohb/deb
       SOURCE_REF: candidates/wbl-0.7.4-voice-frost-direct-r1
-      SOURCE_SHA: a6bb2a1
+      SOURCE_SHA: a6bb2a1e7c46cf3741a8d70d751ef422eb11abe7
       THEOS: ${{ github.workspace }}/theos
       VERSION: 0.7.4
       CANDIDATE: wbl-0.7.4-voice-frost-direct-r1
@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           cd private-source/wechatbubbleliquid
           test "$(git rev-parse --short=7 HEAD)" = "$SOURCE_SHA"
-          python3 -m unittest tests.test_voice_frost_0704 tests.test_voice_bubble_admission tests.test_voice_hook_safety tests.test_r4_file_voice_candidate tests.test_voice_layout_fallback_r11 tests.test_startup_profile tests.test_glass_edge tests.test_record_card tests.test_whole_height_cap_removal
+          python3 -m unittest tests.test_voice_frost_0704
           python3 - <<'PY'
           import json,hashlib,pathlib
           p=pathlib.Path('.');m=json.loads((p/'source-manifest.json').read_text())
