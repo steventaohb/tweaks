@@ -20,7 +20,7 @@ jobs:
     env:
       SOURCE_REPOSITORY: steventaohb/deb
       SOURCE_REF: candidates/wbl-0.7.4-voice-frost-direct-r1
-      SOURCE_SHA: a6bb2a1e7c46cf3741a8d70d751ef422eb11abe7
+      SOURCE_SHA: 0ab1081dfcd1b280d4a7afd581ca15c8297ac653
       THEOS: ${{ github.workspace }}/theos
       VERSION: 0.7.4
       CANDIDATE: wbl-0.7.4-voice-frost-direct-r1
