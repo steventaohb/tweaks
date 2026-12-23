@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      SOURCE_SHA: 9f072453050641a72cbe92eef658566dbd087fb7
-      VERSION: 0.7.2+voice.layout.r14
-      MARKER: wbl-0.7.2-voice-layout-fallback-r14
-      ARCHIVE_SHA: c5c2442b8d1b13eefdeb9da01090077b1dcdf06e1bcaa51dfad5efd87b9871bf
+      SOURCE_SHA: 3501bca136b04ec1262a20dd4d34c288bf81d30d
+      VERSION: 0.7.2+voice.owner.diag.r1
+      MARKER: wbl-0.7.2-voice-layout-fallback-r14-owned-diag-r1
+      ARCHIVE_SHA: 31420be9874ad0ac135671b55484bf8ec439fa0059355cf9c376f354ec2b60d5
       THEOS: ${{ github.workspace }}/theos
       APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
     steps:
@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: steventaohb/deb
-          ref: 9f072453050641a72cbe92eef658566dbd087fb7
+          ref: 3501bca136b04ec1262a20dd4d34c288bf81d30d
           token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
           path: private-source
           persist-credentials: false
@@ -55,7 +55,7 @@ jobs:
           m=json.loads((p/'source-manifest.json').read_text())
           expected={x['path'] for x in m['files']}|{'source-manifest.json','manifest.sha256'}
           assert names==expected,(names-expected,expected-names)
-          assert m['candidate']=='wbl-0.7.2-voice-layout-fallback-r14' and m['version']=='0.7.2+voice.layout.r14'
+          assert m['candidate']=='wbl-0.7.2-voice-layout-fallback-r14-owned-diag-r1' and m['version']=='0.7.2+voice.owner.diag.r1'
           assert m['file_count']==len(m['files'])==139
           exp={x['sha256']+'  wechatbubbleliquid/'+x['path'] for x in m['files']}
           exp.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
@@ -101,10 +101,10 @@ jobs:
           export PYTHONPATH=tests PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-build.log"
           : > "$PRIVATE_BUILD_LOG"
           if ! env -u RASCAL_IOS_SDK -u RASCAL_DIAGNOSTICS_CLANG -u RASCAL_MESSAGE_CLANG PATH=/usr/bin:/bin CC=/usr/bin/gcc PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_diagnostics test_voice_bubble_admission test_voice_hook_safety test_voice_layout_fallback_r10 test_voice_layout_fallback_r11 test_voice_preflight_finalize test_voice_layout_fallback_r14_event_export test_voice_fallback_reject_stages test_record_card >"$PRIVATE_BUILD_LOG" 2>&1; then cat "$PRIVATE_BUILD_LOG"; exit 1; fi
-          rg -n '^Ran 73 tests ' "$PRIVATE_BUILD_LOG"
+          rg -n '^Ran 74 tests ' "$PRIVATE_BUILD_LOG"
           rg -n '^OK( |$)' "$PRIVATE_BUILD_LOG"
           ! rg -n 'FAILED|ERROR' "$PRIVATE_BUILD_LOG"
-          echo 'PASS exact 73-test diagnostic gate; Apple runtime skips are recorded, not suppressed'
+          echo 'PASS exact 74-test diagnostic gate; Apple runtime skips are recorded, not suppressed'
       - name: Strict arm64 and arm64e production syntax gate
         run: |
           set -euo pipefail
