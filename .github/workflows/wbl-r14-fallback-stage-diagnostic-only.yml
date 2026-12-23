@@ -55,7 +55,7 @@ jobs:
           m=json.loads((p/'source-manifest.json').read_text())
           expected={x['path'] for x in m['files']}|{'source-manifest.json','manifest.sha256'}
           assert names==expected,(names-expected,expected-names)
-          assert m['candidate']=='wbl-0.7.2-voice-owned-layout-diagnostic-r1' and m['version']=='0.7.3+voice.owner.diag.r1'
+          assert m['candidate']=='wbl-0.7.2-voice-layout-fallback-r14-owned-diag-r1' and m['version']=='0.7.3+voice.owner.diag.r1'
           assert m['file_count']==len(m['files'])==139
           exp={x['sha256']+'  wechatbubbleliquid/'+x['path'] for x in m['files']}
           exp.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
