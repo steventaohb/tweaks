@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           cd private-source/wechatbubbleliquid
-          test "$(git rev-parse --short=7 HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           python3 -m unittest tests.test_voice_frost_0704
           python3 - <<'PY'
           import json,hashlib,pathlib
