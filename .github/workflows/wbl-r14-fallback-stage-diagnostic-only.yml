@@ -1,0 +1,163 @@
+name: WBL r14 fallback stage diagnostics only
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Confirm diagnostic-only Linux build; no Release
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: wbl-r14-fallback-stage-diagnostic-only
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'minispro-1/tweaks' && github.actor == github.repository_owner && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.confirm == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SOURCE_SHA: 9f072453050641a72cbe92eef658566dbd087fb7
+      VERSION: 0.7.2+voice.layout.r14
+      MARKER: wbl-0.7.2-voice-layout-fallback-r14
+      ARCHIVE_SHA: c5c2442b8d1b13eefdeb9da01090077b1dcdf06e1bcaa51dfad5efd87b9871bf
+      THEOS: ${{ github.workspace }}/theos
+      APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
+    steps:
+      - name: Checkout exact diagnostic source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: steventaohb/deb
+          ref: 9f072453050641a72cbe92eef658566dbd087fb7
+          token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          path: private-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify frozen source identity and manifest
+        run: |
+          set -euo pipefail
+          test "$(git -C private-source rev-parse HEAD)" = "$SOURCE_SHA"
+          cd private-source/wechatbubbleliquid
+          test "$(sha256sum r14-final3-source.tar.gz | cut -d' ' -f1)" = "$ARCHIVE_SHA"
+          test "$(cat r14-final3-source.tar.gz.sha256)" = "$ARCHIVE_SHA  r14-final3-source.tar.gz"
+          python3 - <<'PY'
+          import json,hashlib,pathlib,tarfile
+          p=pathlib.Path('.')
+          with tarfile.open(p/'r14-final3-source.tar.gz','r:gz') as t:
+            members=t.getmembers()
+            for x in members:
+              q=pathlib.PurePosixPath(x.name)
+              assert not q.is_absolute() and '..' not in q.parts and '\\' not in x.name,x.name
+              assert x.isdir() or x.isfile(),x.name
+            files=[x for x in members if x.isfile()]
+          names={pathlib.PurePosixPath(x.name).as_posix().removeprefix('./').removeprefix('wechatbubbleliquid/') for x in files}
+          m=json.loads((p/'source-manifest.json').read_text())
+          expected={x['path'] for x in m['files']}|{'source-manifest.json','manifest.sha256'}
+          assert names==expected,(names-expected,expected-names)
+          assert m['candidate']=='wbl-0.7.2-voice-layout-fallback-r14' and m['version']=='0.7.2+voice.layout.r14'
+          assert m['file_count']==len(m['files'])==139
+          exp={x['sha256']+'  wechatbubbleliquid/'+x['path'] for x in m['files']}
+          exp.add(hashlib.sha256((p/'source-manifest.json').read_bytes()).hexdigest()+'  wechatbubbleliquid/source-manifest.json')
+          assert set((p/'manifest.sha256').read_text().splitlines())==exp
+          for x in m['files']:
+            b=(p/x['path']).read_bytes(); assert len(b)==x['size'] and hashlib.sha256(b).hexdigest()==x['sha256'],x['path']
+          assert (p/'control').read_text().split('Version:',1)[1].splitlines()[0].strip()==m['version']
+          assert (p/'Sources/RascalWeChatBubbleLiquidVoice.h').read_text().count('rascal_wbl_voice_fallbackReject')>=12
+          print('PASS exact diagnostic source manifest, archive, version and marker')
+          PY
+      - name: Install pinned Theos and iOS cross toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bash build-essential ca-certificates curl fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev clang lld
+          git clone https://github.com/roothide/theos.git "$THEOS"
+          THEOS_SHA=3ac89c984ec652fd16bcd91b33ae16de45ce76fa
+          git -C "$THEOS" fetch --force origin "$THEOS_SHA"
+          git -C "$THEOS" checkout --detach "$THEOS_SHA"
+          test "$(git -C "$THEOS" rev-parse HEAD)" = "$THEOS_SHA"
+          git -C "$THEOS" -c protocol.file.allow=always submodule update --init --recursive
+          mkdir -p "$THEOS/toolchain"
+          curl -fL --retry 3 https://github.com/L1ghtmann/llvm-project/releases/download/main-update_3-eabca92/iOSToolchain-x86_64.tar.xz -o "$RUNNER_TEMP/tc.tar.xz"
+          printf '%s  %s\\n' cc9fbc7f8a3f9336f926cd4fb7cc2233a17b2ba40504cc8c0ff3211bd9df27e3 "$RUNNER_TEMP/tc.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/tc.tar.xz" -C "$THEOS/toolchain"
+          git clone https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
+          git -C "$RUNNER_TEMP/sdks" checkout --detach 0222fd5413cf4b9af096f37b4621afa2688572f7
+          mkdir -p "$THEOS/sdks"
+          cp -a "$RUNNER_TEMP/sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/iPhoneOS16.4.sdk"
+          python3 - <<'PY'
+          import plistlib,os,pathlib
+          p=pathlib.Path(os.environ['THEOS'])/'sdks/iPhoneOS16.4.sdk/SDKSettings.plist'
+          d=plistlib.loads(p.read_bytes()); assert d['Version']=='16.4' and d['CanonicalName']=='iphoneos16.4'
+          print('PASS pinned SDK metadata')
+          PY
+      - name: Run exact selected diagnostic regression gate
+        run: |
+          set -euo pipefail
+          cd private-source/wechatbubbleliquid
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH"
+          export CC=/usr/bin/gcc
+          export RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true
+          export PYTHONPATH=tests PRIVATE_BUILD_LOG="$RUNNER_TEMP/private-build.log"
+          : > "$PRIVATE_BUILD_LOG"
+          if ! env -u RASCAL_IOS_SDK -u RASCAL_DIAGNOSTICS_CLANG -u RASCAL_MESSAGE_CLANG PATH=/usr/bin:/bin CC=/usr/bin/gcc PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_diagnostics test_voice_bubble_admission test_voice_hook_safety test_voice_layout_fallback_r10 test_voice_layout_fallback_r11 test_voice_preflight_finalize test_voice_layout_fallback_r14_event_export test_voice_fallback_reject_stages test_record_card >"$PRIVATE_BUILD_LOG" 2>&1; then cat "$PRIVATE_BUILD_LOG"; exit 1; fi
+          rg -n '^Ran 73 tests ' "$PRIVATE_BUILD_LOG"
+          rg -n '^OK( |$)' "$PRIVATE_BUILD_LOG"
+          ! rg -n 'FAILED|ERROR' "$PRIVATE_BUILD_LOG"
+          echo 'PASS exact 73-test diagnostic gate; Apple runtime skips are recorded, not suppressed'
+      - name: Strict arm64 and arm64e production syntax gate
+        run: |
+          set -euo pipefail
+          cd private-source/wechatbubbleliquid
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH"
+          export CC="$THEOS/toolchain/linux/iphone/bin/clang"
+          for ARCH in arm64 arm64e; do
+            "$CC" -target "$ARCH-apple-ios15.0" -isysroot "$THEOS/sdks/iPhoneOS16.4.sdk" -fobjc-arc -fblocks -fobjc-exceptions -fexceptions -Wall -Wextra -Werror -Wno-unused-parameter -I./Headers -I./Sources -DRASCAL_WECHATBUBBLELIQUID_VERSION=\"$VERSION\" -fsyntax-only Hooks/*.m Sources/*.m
+          done
+          echo 'PASS strict arm64/arm64e production syntax'
+      - name: Build and verify Ubuntu Rootless DEB
+        run: |
+          set -euo pipefail
+          cd private-source/wechatbubbleliquid
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false
+          make clean THEOS_PACKAGE_SCHEME=rootless
+          make package THEOS_PACKAGE_SCHEME=rootless
+          mapfile -t debs < <(rg --files packages -g '*.deb')
+          test "${#debs[@]}" = 1
+          python3 tests/verify_package.py "${debs[0]}"
+          dpkg-deb -f "${debs[0]}" > "$RUNNER_TEMP/control.txt"
+          dpkg-deb -x "${debs[0]}" "$RUNNER_TEMP/extracted"
+          lipo -archs "$RUNNER_TEMP/extracted/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib" > "$RUNNER_TEMP/archs.txt"
+          test "$(cat "$RUNNER_TEMP/archs.txt")" = 'arm64 arm64e'
+          rg -n "$VERSION|$MARKER" "$RUNNER_TEMP/control.txt" "$RUNNER_TEMP/extracted/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib"
+          dpkg --compare-versions "$(dpkg-deb -f "${debs[0]}" Version)" gt 0.7.2
+      - name: Prepare private build evidence
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          cd private-source/wechatbubbleliquid
+          cp -f packages/*.deb "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          cp -f "$RUNNER_TEMP/control.txt" "$RUNNER_TEMP/evidence/DEB-CONTROL.txt" 2>/dev/null || true
+          cp -f "$RUNNER_TEMP/archs.txt" "$RUNNER_TEMP/evidence/ARCHITECTURES.txt" 2>/dev/null || true
+          cp -f "$RUNNER_TEMP/private-build.log" "$RUNNER_TEMP/evidence/FOCUSED-TESTS.log" 2>/dev/null || true
+          cp -f r14-final3-source.tar.gz "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          cat > "$RUNNER_TEMP/evidence/BUILD-REPORT.md" <<EOF
+          # WBL r14 fallback-stage diagnostic-only build
+          - Source commit: $SOURCE_SHA
+          - Source archive SHA-256: $ARCHIVE_SHA
+          - Candidate marker/version: $MARKER / $VERSION
+          - Tests: exact selected 73-test regression suite; Apple-dependent skips are explicit
+          - Strict syntax: arm64 and arm64e required
+          - Package: Rootless verifier, architecture, marker/version checks required
+          - No Release or release assets are created by this workflow
+          - Runtime/device/install/respring: not performed
+          EOF
+          (cd "$RUNNER_TEMP/evidence" && sha256sum * > SHA256SUMS 2>/dev/null || true)
+      - name: Upload private workflow artifact only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wbl-r14-fallback-stage-diagnostic-${{ github.run_id }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+          retention-days: 7
