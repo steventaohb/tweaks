@@ -55,6 +55,7 @@ jobs:
           set -euo pipefail
           cd private-source/wechatbubbleliquid
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          export PYTHONPATH=tests
           python3 -m unittest tests.test_performance_optimizations tests.test_voice_frost_0704 tests.test_voice_bubble_admission tests.test_voice_hook_safety tests.test_record_card tests.test_startup_profile tests.test_glass_edge tests.test_whole_height_cap_removal
           python3 - <<'PY'
           import json,hashlib,pathlib
