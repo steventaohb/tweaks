@@ -1,0 +1,95 @@
+name: WBL 0.7.6 performance optimization build
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Confirm private Rootless Ubuntu build
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: wbl-0.7.6-frost-direct
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'minispro-1/tweaks' && github.actor == 'minispro-1' && vars.PRIVATE_BUILDS_ENABLED == 'true' && inputs.confirm == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SOURCE_REPOSITORY: steventaohb/deb
+      SOURCE_REF: candidates/wbl-0.7.6-performance-cache-ring-r1
+      SOURCE_SHA: d14501ab4a70328075bd06066fa282bae5bba14e
+      THEOS: ${{ github.workspace }}/theos
+      VERSION: 0.7.6
+      CANDIDATE: wbl-0.7.6-performance-cache-ring-r1
+      APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
+    steps:
+      - name: Checkout exact private source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ env.SOURCE_REPOSITORY }}
+          ref: ${{ env.SOURCE_REF }}
+          token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          path: private-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Install pinned Ubuntu Theos toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bash build-essential ca-certificates curl fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev clang lld
+          git clone --filter=blob:none https://github.com/roothide/theos.git "$THEOS"
+          git -C "$THEOS" checkout 3ac89c984ec652fd16bcd91b33ae16de45ce76fa
+          git -C "$THEOS" -c protocol.file.allow=always submodule update --init --recursive
+          mkdir -p "$THEOS/toolchain"
+          curl -fL --retry 3 https://github.com/L1ghtmann/llvm-project/releases/download/main-update_3-eabca92/iOSToolchain-x86_64.tar.xz -o "$RUNNER_TEMP/tc.tar.xz"
+          printf '%s  %s\n' cc9fbc7f8a3f9336f926cd4fb7cc2233a17b2ba40504cc8c0ff3211bd9df27e3 "$RUNNER_TEMP/tc.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/tc.tar.xz" -C "$THEOS/toolchain"
+          git clone --filter=blob:none https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
+          git -C "$RUNNER_TEMP/sdks" checkout 0222fd5413cf4b9af096f37b4621afa2688572f7
+          cp -a "$RUNNER_TEMP/sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/iPhoneOS16.4.sdk"
+      - name: Verify source and run focused gates
+        run: |
+          set -euo pipefail
+          cd private-source/wechatbubbleliquid
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          python3 -m unittest tests.test_performance_optimizations tests.test_voice_frost_0704 tests.test_voice_bubble_admission tests.test_voice_hook_safety tests.test_record_card tests.test_startup_profile tests.test_glass_edge tests.test_whole_height_cap_removal
+          python3 - <<'PY'
+          import json,hashlib,pathlib
+          p=pathlib.Path('.');m=json.loads((p/'source-manifest.json').read_text())
+          assert m['version']=='0.7.6' and m['candidate']=='wbl-0.7.6-performance-cache-ring-r1'
+          assert len(m['files'])==m['file_count']==141
+          for x in m['files']:
+            b=(p/x['path']).read_bytes();assert len(b)==x['size'] and hashlib.sha256(b).hexdigest()==x['sha256'],x['path']
+          print('PASS source manifest and payload hashes')
+          PY
+      - name: Strict arm64 and arm64e syntax
+        run: |
+          set -euo pipefail
+          cd private-source/wechatbubbleliquid
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH"
+          for arch in arm64 arm64e; do clang -target "$arch-apple-ios15.0" -isysroot "$THEOS/sdks/iPhoneOS16.4.sdk" -fobjc-arc -fblocks -fobjc-exceptions -fexceptions -Wall -Wextra -Werror -Wno-unused-parameter -I./Headers -I./Sources -DRASCAL_WECHATBUBBLELIQUID_VERSION=\"$VERSION\" -fsyntax-only Hooks/*.m Sources/*.m; done
+      - name: Build Rootless DEB and verify
+        run: |
+          set -euo pipefail
+          cd private-source/wechatbubbleliquid
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH"
+          make clean THEOS_PACKAGE_SCHEME=rootless
+          make package THEOS_PACKAGE_SCHEME=rootless
+          mapfile -t debs < <(rg --files packages -g '*.deb'); test "${#debs[@]}" = 1
+          python3 tests/verify_package.py "${debs[0]}"
+          dpkg-deb -f "${debs[0]}" > "$RUNNER_TEMP/control.txt"
+          dpkg-deb -x "${debs[0]}" "$RUNNER_TEMP/extracted"
+          test "$(dpkg-deb -f "${debs[0]}" Version)" = "$VERSION"
+          mkdir -p "$RUNNER_TEMP/evidence"
+          cp "${debs[0]}" "$RUNNER_TEMP/evidence/"
+          cp "$RUNNER_TEMP/control.txt" "$RUNNER_TEMP/evidence/DEB-CONTROL.txt"
+          (cd "$RUNNER_TEMP/evidence" && sha256sum * > SHA256SUMS)
+      - name: Upload private build evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: wbl-0.7.6-performance-cache-ring-${{ github.run_id }}
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: error
