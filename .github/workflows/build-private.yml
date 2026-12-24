@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-publish:
-    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && (inputs.project != 'wechatbubbleliquid' || (inputs.source_sha == 'c5d325ddb5e36ddd07600029551fcb94643b4593' && inputs.release_suffix == '') || (inputs.project == 'wechatbubbleliquid' && inputs.scheme == 'rootless' && inputs.output == 'deb' && inputs.source_sha == 'ce8ec076a58c09da543d473898504fa4282d9845' && inputs.release_suffix == 'voice-candidate-2'))
+    if: github.repository == 'steventaohb/tweaks' && github.actor == 'steventaohb' && vars.PRIVATE_BUILDS_ENABLED == 'true' && (inputs.project != 'wechatbubbleliquid' || (inputs.source_sha == 'c5d325ddb5e36ddd07600029551fcb94643b4593' && inputs.release_suffix == '') || (inputs.source_sha == '328463d947fe5f75b9ed4f6a4b0cdbe9ff4e3e85' && inputs.release_suffix == '') || (inputs.project == 'wechatbubbleliquid' && inputs.scheme == 'rootless' && inputs.output == 'deb' && inputs.source_sha == 'ce8ec076a58c09da543d473898504fa4282d9845' && inputs.release_suffix == 'voice-candidate-2'))
     runs-on: ${{ (inputs.project == 'wechatuigrabber' || inputs.project == 'alltags' || (inputs.project == 'wechatbubbleliquid' && inputs.release_suffix == 'voice-candidate-2')) && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     env:
