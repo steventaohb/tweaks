@@ -20,7 +20,7 @@ jobs:
     env:
       SOURCE_REPOSITORY: steventaohb/deb
       SOURCE_REF: candidates/wbl-0.8-formal-performance-r1
-      SOURCE_SHA: 328463d947fe5f75b9ed4f6a4b0cdbe9ff4e3e85
+      SOURCE_SHA: d14b5b6a1f3020faa12bcb32fc93b4135733dd1f
       THEOS: ${{ github.workspace }}/theos
       VERSION: 0.8
       CANDIDATE: wbl-0.8-performance-cache-ring-r1
@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           cd private-source/wechatbubbleliquid
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH"
+          export PATH="/usr/bin:/bin:$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
           export CC=/usr/bin/gcc RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true PYTHONPATH=tests
           python3 tests/test_linux_hook_diagnostic_gate.py
           python3 - <<'PY'
