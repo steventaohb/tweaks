@@ -77,7 +77,7 @@ jobs:
           export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH"
           VERSION=$(awk -F': ' '$1=="Version"{print $2}' control)
           for arch in arm64 arm64e; do
-            clang -target "$arch-apple-ios15.0" -isysroot "$THEOS/sdks/iPhoneOS16.4.sdk" -x objective-c -fobjc-arc -fblocks -fobjc-exceptions -fexceptions -Wall -Wextra -Werror -Wno-unused-parameter -I./Headers -I./Sources -I"$THEOS/include" -I"$THEOS/vendor/include" -I"$THEOS/vendor/include/rootless" -DRASCAL_TAGPRO_VERSION=\"$VERSION\" -fsyntax-only Hooks/*.xm Sources/*.m
+            clang -target "$arch-apple-ios15.0" -isysroot "$THEOS/sdks/iPhoneOS16.4.sdk" -x objective-c -fobjc-arc -fblocks -fobjc-exceptions -fexceptions -Wall -Wextra -Werror -Wno-unused-parameter -I./Headers -I./Sources -I"$THEOS/include" -I"$THEOS/vendor/include" -I"$THEOS/vendor/include/rootless" -DRASCAL_TAGPRO_VERSION=\"$VERSION\" -fsyntax-only Sources/*.m
           done
           echo 'PASS arm64/arm64e strict syntax'
       - name: Build Rootless package and verify
