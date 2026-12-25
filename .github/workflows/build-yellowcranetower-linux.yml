@@ -93,7 +93,7 @@ jobs:
         run: |
           set -euo pipefail
           exec >>"$RUNNER_TEMP/private-build.log" 2>&1
-          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH"
+          export PATH="/usr/bin:/bin:$PATH"
           export PYTHONDONTWRITEBYTECODE=1
           cd private-source/yellowcranetower
           test "$(git -C .. rev-parse HEAD)" = "$SOURCE_SHA"
