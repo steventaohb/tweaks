@@ -21,7 +21,7 @@ defaults:
     shell: bash
 jobs:
   build:
-    if: github.repository == 'minispro-1/tweaks' && github.actor == 'minispro-1' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.confirm_linux_quota == true && inputs.source_sha == '34deae70aa9967a57dab90f73bed4da7a611d9f7'
+    if: github.repository == 'minispro-1/tweaks' && github.actor == 'minispro-1' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.confirm_linux_quota == true && inputs.source_sha == '0f001927c79f1f4d93f525d9ce8af40a9dd4ecde'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -36,7 +36,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/yellowcranetower-evidence"
           printf 'YellowCraneTower 0.1 Rootless; Apple runtime/device NOT EXECUTED\n' >"$RUNNER_TEMP/private-build.log"
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          test "$SOURCE_SHA" = 34deae70aa9967a57dab90f73bed4da7a611d9f7
+          test "$SOURCE_SHA" = 0f001927c79f1f4d93f525d9ce8af40a9dd4ecde
           test "$(uname -s)" = Linux
           test "$(uname -m)" = x86_64
       - name: Checkout exact private source without credential persistence
