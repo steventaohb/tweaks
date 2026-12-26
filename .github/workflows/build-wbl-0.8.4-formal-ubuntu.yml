@@ -1,0 +1,121 @@
+name: WBL 0.8.4 V2 file bubble Ubuntu build
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Confirm Ubuntu formal Rootless build and private release
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: wbl-0.8-formal-ubuntu
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'minispro-1/tweaks' && github.actor == 'minispro-1' && vars.PRIVATE_BUILDS_ENABLED == 'true' && inputs.confirm == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SOURCE_REPOSITORY: steventaohb/deb
+      SOURCE_REF: candidates/wbl-0.8.4-file-cell-v2-r1
+      SOURCE_SHA: d1e4abf464a75205f31fa29773a3fd9c7f335ec3
+      THEOS: ${{ github.workspace }}/theos
+      VERSION: 0.8.4
+      CANDIDATE: wbl-0.8.4-file-cell-v2-r1
+      APPLE_NATIVE_RUNTIME_EXECUTED: 'false'
+    steps:
+      - name: Checkout exact frozen private source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ env.SOURCE_REPOSITORY }}
+          ref: ${{ env.SOURCE_REF }}
+          token: ${{ secrets.PRIVATE_SOURCE_READ_TOKEN }}
+          path: private-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Install pinned Ubuntu Theos toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bash build-essential ca-certificates curl fakeroot git libxml2 libtinfo6 perl ripgrep rsync unzip xz-utils zip dpkg-dev clang lld
+          git clone --filter=blob:none https://github.com/roothide/theos.git "$THEOS"
+          git -C "$THEOS" checkout 3ac89c984ec652fd16bcd91b33ae16de45ce76fa
+          git -C "$THEOS" -c protocol.file.allow=always submodule update --init --recursive
+          mkdir -p "$THEOS/toolchain"
+          curl -fL --retry 3 https://github.com/L1ghtmann/llvm-project/releases/download/main-update_3-eabca92/iOSToolchain-x86_64.tar.xz -o "$RUNNER_TEMP/tc.tar.xz"
+          printf '%s  %s\n' cc9fbc7f8a3f9336f926cd4fb7cc2233a17b2ba40504cc8c0ff3211bd9df27e3 "$RUNNER_TEMP/tc.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/tc.tar.xz" -C "$THEOS/toolchain"
+          git clone --filter=blob:none https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
+          git -C "$RUNNER_TEMP/sdks" checkout 0222fd5413cf4b9af096f37b4621afa2688572f7
+          cp -a "$RUNNER_TEMP/sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/iPhoneOS16.4.sdk"
+      - name: Verify source and run Ubuntu gate
+        run: |
+          set -euo pipefail
+          cd private-source/wechatbubbleliquid
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          export PATH="/usr/bin:/bin:$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
+          export CC=/usr/bin/gcc RASCAL_IOS_SDK="$THEOS/sdks/iPhoneOS16.4.sdk" RASCAL_DIAGNOSTICS_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" RASCAL_MESSAGE_CLANG="$THEOS/toolchain/linux/iphone/bin/clang" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false REQUIRE_UBUNTU_X64=true PYTHONPATH=tests
+          python3 tests/test_linux_hook_diagnostic_gate.py
+          python3 - <<'PY'
+          import json,hashlib,pathlib
+          p=pathlib.Path('.');m=json.loads((p/'source-manifest.json').read_text())
+          assert m['version']=='0.8.4' and m['candidate']=='wbl-0.8.4-file-cell-v2-r1' and m['file_count']==141
+          for x in m['files']:
+            b=(p/x['path']).read_bytes();assert len(b)==x['size'] and hashlib.sha256(b).hexdigest()==x['sha256'],x['path']
+          print('PASS exact 0.8 source manifest payload')
+          PY
+      - name: Build and verify Rootless DEB
+        run: |
+          set -euo pipefail
+          cd private-source/wechatbubbleliquid
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:/usr/bin:/bin:$PATH" THEOS APPLE_NATIVE_RUNTIME_EXECUTED=false
+          make clean THEOS_PACKAGE_SCHEME=rootless
+          make package THEOS_PACKAGE_SCHEME=rootless
+          mapfile -t debs < <(rg --files packages -g '*.deb'); test "${#debs[@]}" = 1
+          python3 tests/verify_package.py "${debs[0]}"
+          test "$(dpkg-deb -f "${debs[0]}" Package)" = com.rascal.wechatbubbleliquid
+          test "$(dpkg-deb -f "${debs[0]}" Version)" = "$VERSION"
+          mkdir -p "$RUNNER_TEMP/evidence"
+          cp "${debs[0]}" "$RUNNER_TEMP/evidence/"
+          dpkg-deb -f "${debs[0]}" > "$RUNNER_TEMP/evidence/DEB-CONTROL.txt"
+          mkdir -p "$RUNNER_TEMP/extracted"; dpkg-deb -x "${debs[0]}" "$RUNNER_TEMP/extracted"
+          file "$RUNNER_TEMP/extracted/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalWeChatBubbleLiquid.dylib"
+          tar -czf "$RUNNER_TEMP/evidence/wbl-0.8-source.tar.gz" control source-manifest.json manifest.sha256 Sources Headers Hooks tests docs Makefile tweak.json RascalWeChatBubbleLiquid.plist RascalWeChatBubbleLiquidBuild.mk build.sh CHANGELOG-0.7.2-AUTO.md CHANGELOG-0.7.2-AUTO.patch PROJECT.md
+          cat > "$RUNNER_TEMP/evidence/BUILD-REPORT.md" <<EOF
+          # WeChatBubbleLiquid 0.8 formal private build
+          - Version: $VERSION
+          - Source commit: $SOURCE_SHA
+          - Candidate marker: $CANDIDATE
+          - Runner: Ubuntu 24.04; Rootless; pinned Theos/SDK/toolchain
+          - Gates: Ubuntu Linux gate, arm64/arm64e strict syntax, package verifier, DEB identity
+          - Apple runtime/device validation: not performed
+          EOF
+          (cd "$RUNNER_TEMP/evidence" && sha256sum * > SHA256SUMS)
+      - name: Publish formal private Release
+        env:
+          RELEASE_TOKEN: ${{ secrets.PRIVATE_RELEASE_WRITE_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,urllib.error,urllib.parse,urllib.request
+          base='https://api.github.com/repos/steventaohb/deb'; token=os.environ['RELEASE_TOKEN']; tag='wechatbubbleliquid-v0.8.4'
+          h={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','User-Agent':'wbl-0.8-formal-build','X-GitHub-Api-Version':'2022-11-28'}
+          def req(url,data=None,ct='application/json'):
+            hh=dict(h);hh['Content-Type']=ct
+            with urllib.request.urlopen(urllib.request.Request(url,data=data,headers=hh),timeout=120) as r:return json.load(r)
+          try:
+            existing=req(base+'/releases/tags/'+tag); raise RuntimeError('formal release already exists; refusing overwrite')
+          except urllib.error.HTTPError as e:
+            if e.code!=404: raise
+          ev=pathlib.Path(os.environ['RUNNER_TEMP'])/'evidence'; files=sorted(p for p in ev.iterdir() if p.is_file())
+          rel=req(base+'/releases',json.dumps({'tag_name':tag,'target_commitish':os.environ['SOURCE_SHA'],'name':'WeChatBubbleLiquid v0.8.4','body':'Formal private Rootless build. Ubuntu gates, arm64/arm64e strict syntax and package verification passed. Apple runtime, device installation and visual acceptance were not performed.','draft':False,'prerelease':False}).encode())
+          assert rel['target_commitish']==os.environ['SOURCE_SHA'] and not rel['draft'] and not rel['prerelease']
+          for p in files:
+            url=rel['upload_url'].split('{')[0]+'?name='+urllib.parse.quote(p.name,safe='')
+            asset=req(url,p.read_bytes(),'application/octet-stream')
+            assert asset['size']==p.stat().st_size
+            assert asset.get('digest')=='sha256:'+hashlib.sha256(p.read_bytes()).hexdigest()
+          check=req(base+'/releases/'+str(rel['id']));assert check['tag_name']==tag and not check['prerelease'] and not check['draft']
+          print('PASS formal private release assets and digests')
+          PY
