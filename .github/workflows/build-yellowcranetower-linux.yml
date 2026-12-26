@@ -122,7 +122,7 @@ jobs:
           binary="$RUNNER_TEMP/yellowcranetower-evidence/extracted/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalYellowCraneTower.dylib"
           file "$binary"
           test "$(lipo -archs "$binary" | tr -s ' ' | sed 's/[[:space:]]*$//')" = arm64
-          printf 'source_sha=%s\nworkflow_sha=%s\nrun_id=%s\npackage=Rootless-iphoneos-arm64\nversion=0.1\nWBL_source=0.8.3\nApple_runtime=NOT_EXECUTED\ndevice_tested=false\n' "$SOURCE_SHA" "$GITHUB_SHA" "$GITHUB_RUN_ID" >"$RUNNER_TEMP/yellowcranetower-evidence/BUILD-REPORT.txt"
+          printf 'source_sha=%s\nworkflow_sha=%s\nrun_id=%s\npackage=Rootless-iphoneos-arm64\nversion=0.1.1\nWBL_source=0.8.4\nApple_runtime=NOT_EXECUTED\ndevice_tested=false\n' "$SOURCE_SHA" "$GITHUB_SHA" "$GITHUB_RUN_ID" >"$RUNNER_TEMP/yellowcranetower-evidence/BUILD-REPORT.txt"
           cp "${debs[0]}" "$RUNNER_TEMP/yellowcranetower-evidence/"
           (cd "$RUNNER_TEMP/yellowcranetower-evidence" && sha256sum *.deb BUILD-REPORT.txt > SHA256SUMS)
       - name: Publish private Rootless test package
