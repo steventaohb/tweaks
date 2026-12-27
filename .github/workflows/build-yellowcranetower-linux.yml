@@ -21,7 +21,7 @@ defaults:
     shell: bash
 jobs:
   build:
-    if: github.repository == 'minispro-1/tweaks' && github.actor == 'minispro-1' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.confirm_linux_quota == true && inputs.source_sha == '87f5fcc0404b0528a47ffb6c055df6b44974b4c9'
+    if: github.repository == 'minispro-1/tweaks' && github.actor == 'minispro-1' && vars.PRIVATE_BUILDS_ENABLED == 'true' && github.run_attempt == 1 && inputs.confirm_linux_quota == true && inputs.source_sha == '0ff0ae91112434bef546017386fdfad5c1f5607a'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -36,7 +36,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/yellowcranetower-evidence"
           printf 'YellowCraneTower 0.1 Rootless; Apple runtime/device NOT EXECUTED\n' >"$RUNNER_TEMP/private-build.log"
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          test "$SOURCE_SHA" = 87f5fcc0404b0528a47ffb6c055df6b44974b4c9
+          test "$SOURCE_SHA" = 0ff0ae91112434bef546017386fdfad5c1f5607a
           test "$(uname -s)" = Linux
           test "$(uname -m)" = x86_64
       - name: Checkout exact private source without credential persistence
@@ -122,7 +122,7 @@ jobs:
           binary="$RUNNER_TEMP/yellowcranetower-evidence/extracted/var/jb/Library/MobileSubstrate/DynamicLibraries/RascalYellowCraneTower.dylib"
           file "$binary"
           test "$(lipo -archs "$binary" | tr -s ' ' | sed 's/[[:space:]]*$//')" = arm64
-          printf 'source_sha=%s\nworkflow_sha=%s\nrun_id=%s\npackage=Rootless-iphoneos-arm64\nversion=0.1.1\nWBL_source=0.8.4\nApple_runtime=NOT_EXECUTED\ndevice_tested=false\n' "$SOURCE_SHA" "$GITHUB_SHA" "$GITHUB_RUN_ID" >"$RUNNER_TEMP/yellowcranetower-evidence/BUILD-REPORT.txt"
+          printf 'source_sha=%s\nworkflow_sha=%s\nrun_id=%s\npackage=Rootless-iphoneos-arm64\nversion=0.1\nWBL_source=0.8.4\nApple_runtime=NOT_EXECUTED\ndevice_tested=false\n' "$SOURCE_SHA" "$GITHUB_SHA" "$GITHUB_RUN_ID" >"$RUNNER_TEMP/yellowcranetower-evidence/BUILD-REPORT.txt"
           cp "${debs[0]}" "$RUNNER_TEMP/yellowcranetower-evidence/"
           (cd "$RUNNER_TEMP/yellowcranetower-evidence" && sha256sum *.deb BUILD-REPORT.txt > SHA256SUMS)
       - name: Publish private Rootless test package
